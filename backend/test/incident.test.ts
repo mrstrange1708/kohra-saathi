@@ -123,3 +123,18 @@ test('close stores an owner summary on the incident (template when Bedrock is un
   await steps({ step: 'close', ...base, incidentId } as any, d);
   expect(d.items.get(`TRIP#t1|INC#${incidentId}`)).toMatchObject({ summaryBy: 'template', summary: expect.stringContaining('Sukhwinder') });
 });
+
+test('replay trip: timeline is stamped with the night clock, not the wall clock', async () => {
+  const d = deps(); // wall clock 2026-12-19T00:00:00Z
+  d.items.set('TRIP#t1|META', { ...d.items.get('TRIP#t1|META'), mode: 'replay', replayStart: '2026-01-08T17:15:00Z', replayStartedAt: '2026-12-18T23:59:00Z', speed: 30 });
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await steps({ step: 'askOwner', ...base, incidentId, token: 'owner-tok' } as any, d);
+  await approve('t1', incidentId, d);
+  const tl = d.items.get(`TRIP#t1|INC#${incidentId}`).timeline;
+  expect(tl.map((e: any) => e.at)).toEqual(tl.map(() => '2026-01-08T17:45:00.000Z')); // 60 s real x 30 = 30 min of night
+});
+test('live trip: timeline keeps the wall clock', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  expect(d.items.get(`TRIP#t1|INC#${incidentId}`).timeline[0].at).toBe('2026-12-19T00:00:00.000Z');
+});

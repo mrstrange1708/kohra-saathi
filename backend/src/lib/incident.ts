@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { summarize, type Llm } from './summary.js';
-import { SOURCE_LABEL, haversineKm, positionKm, recovered, type Hazard, type Segment, type Stop } from '@kohra/core';
+import { SOURCE_LABEL, haversineKm, positionKm, recovered, tripNow, type Hazard, type Segment, type Stop } from '@kohra/core';
 
 type Place = { name: string; lat: number; lon: number; category?: string };
 /** Trucks need parking: dhabas and fuel stations first, then a dhaba-like name, then any restaurant. */
@@ -38,11 +38,12 @@ export function pickStop(segs: Segment[], driverKm: number, hazardKm: number, pl
   return ok[0] && { name: ok[0].name, lat: ok[0].lat, lon: ok[0].lon, km: ok[0].km, kind };
 }
 
-const at = (d: IncidentDeps) => d.now().toISOString();
+/** Timeline clock: wall time for live trips, the recorded night's clock for replays (so a 6 h wait reads as 6 h). */
+const at = (d: IncidentDeps, trip?: any) => (trip ? tripNow(trip, d.now()) : d.now()).toISOString();
 const key = (i: { tripId: string; incidentId?: string }) => [`TRIP#${i.tripId}`, `INC#${i.incidentId}`] as const;
 async function event(d: IncidentDeps, i: { tripId: string; incidentId?: string }, ev: Record<string, unknown>, set: Record<string, unknown> = {}) {
-  const inc = await d.getItem(...key(i));
-  await d.update(...key(i), { ...set, timeline: [...(inc?.timeline ?? []), { at: at(d), ...ev }] });
+  const [inc, trip] = await Promise.all([d.getItem(...key(i)), d.getItem(`TRIP#${i.tripId}`, 'META')]);
+  await d.update(...key(i), { ...set, timeline: [...(inc?.timeline ?? []), { at: at(d, trip), ...ev }] });
   return inc;
 }
 
@@ -54,7 +55,7 @@ export async function steps(i: StepInput, d: IncidentDeps): Promise<any> {
     case 'create': {
       const incidentId = randomUUID().slice(0, 8), hazardKm = Math.round(i.driverKm + i.hazard.kmAhead);
       await d.putItem({ pk: `TRIP#${i.tripId}`, sk: `INC#${incidentId}`, incidentId, tripId: i.tripId, state: 'ALERTED', hazard: i.hazard, hazardKm,
-        driverKmAtStart: i.driverKm, createdAt: at(d), timeline: [{ at: at(d), event: 'ALERTED', km: hazardKm, vis: i.hazard.fused.visM, source: i.hazard.fused.source }] });
+        driverKmAtStart: i.driverKm, createdAt: at(d, trip), timeline: [{ at: at(d, trip), event: 'ALERTED', km: hazardKm, vis: i.hazard.fused.visM, source: i.hazard.fused.source }] });
       await d.update(`TRIP#${i.tripId}`, 'META', { activeIncidentId: incidentId });
       return { incidentId, hazardKm };
     }
