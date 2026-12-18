@@ -87,6 +87,7 @@ button { font: inherit; cursor: pointer; }
 .incident.asking { border-color: var(--red); background: #fff6f4; }
 .incident.asking::before { content: ''; display: block; height: 12px; margin: -16px -16px 14px; border-radius: 12px 12px 0 0; background: repeating-linear-gradient(135deg, var(--white) 0 14px, var(--red) 14px 28px); }
 .allow { width: 100%; margin-top: 12px; padding: 16px; border: 0; border-radius: 12px; background: var(--red); color: var(--white); font-size: 19px; font-weight: 800; }
+.timeline .summary { margin: 0 0 12px; font-size: 16px; line-height: 1.5; }
 .timeline ol { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid #c3ccd4; }
 .timeline li { position: relative; display: grid; grid-template-columns: 74px 1fr; gap: 8px; padding: 6px 0; font-size: 15px; }
 .timeline li::before { content: ''; position: absolute; left: -20px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }

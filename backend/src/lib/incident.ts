@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { summarize, type Llm } from './summary.js';
 import { SOURCE_LABEL, haversineKm, positionKm, recovered, type Hazard, type Segment, type Stop } from '@kohra/core';
 
 type Place = { name: string; lat: number; lon: number; category?: string };
@@ -19,6 +20,8 @@ export interface IncidentDeps {
   geofence: { put: (id: string, c: { lat: number; lon: number; radiusM: number }) => Promise<unknown>; remove: (id: string) => Promise<unknown> };
   sfn: { success: (token: string, output: unknown) => Promise<unknown> };
   notify: (e: { tripId: string; to: 'driver' | 'owner'; key: string; vars: Record<string, string | number> }) => Promise<unknown>;
+  /** Bedrock (with Guardrail) rewrite of the owner summary; absent or failing means the template is used. */
+  summaryLlm?: Llm;
 }
 
 export interface StepInput { step: string; tripId: string; incidentId?: string; hazard: Hazard; driverKm: number; nowIso: string; token?: string }
@@ -114,6 +117,11 @@ export async function steps(i: StepInput, d: IncidentDeps): Promise<any> {
     case 'close':
       await event(d, i, { event: 'CLOSED' }, { state: 'CLOSED', ownerToken: null, stopToken: null });
       await d.update(`TRIP#${i.tripId}`, 'META', { activeIncidentId: null, lastIncidentId: i.incidentId, headsUpSegs: [] });
+      {
+        const [trip, inc] = await Promise.all([d.getItem(`TRIP#${i.tripId}`, 'META'), d.getItem(...key(i))]);
+        const s = await summarize(inc, trip, d.summaryLlm);
+        await d.update(...key(i), { summary: s.text, summaryBy: s.by });
+      }
       await d.geofence.remove(i.incidentId!).catch(() => {});
       return {};
   }

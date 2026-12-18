@@ -136,6 +136,7 @@ export default function Owner() {
           {inc && (
             <section className="timeline">
               <h2>What happened</h2>
+              {inc.summary && <p className="summary">{inc.summary}</p>}
               <ol>{(inc.timeline ?? []).map((e: any, i: number) => <li key={i}><time>{ist(e.at)}</time><span>{EVENT_TEXT[e.event] ?? e.event}{e.stop ? `: ${e.stop}` : ''}</span></li>)}</ol>
             </section>
           )}

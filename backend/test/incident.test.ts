@@ -116,3 +116,10 @@ test('abort after a workflow error clears the active incident so future fog stil
   await steps({ step: 'abort', ...base } as any, d); // create itself failed: no incidentId -> still clears
   expect(d.items.get('TRIP#t1|META').activeIncidentId).toBeNull();
 });
+
+test('close stores an owner summary on the incident (template when Bedrock is unavailable)', async () => {
+  const d = deps({ summaryLlm: async () => { throw new Error('Operation not allowed'); } });
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await steps({ step: 'close', ...base, incidentId } as any, d);
+  expect(d.items.get(`TRIP#t1|INC#${incidentId}`)).toMatchObject({ summaryBy: 'template', summary: expect.stringContaining('Sukhwinder') });
+});

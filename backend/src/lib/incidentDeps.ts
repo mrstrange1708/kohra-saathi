@@ -30,5 +30,14 @@ export async function realIncidentDeps(): Promise<IncidentDeps> {
       const r = await lambda.send(new InvokeCommand({ FunctionName: process.env.NOTIFY_FN!, Payload: Buffer.from(JSON.stringify(e)) }));
       return JSON.parse(Buffer.from(r.Payload ?? []).toString() || '{}');
     },
+    summaryLlm: async prompt => {
+      const { BedrockRuntimeClient, ConverseCommand } = await import('@aws-sdk/client-bedrock-runtime');
+      const r = await new BedrockRuntimeClient({}).send(new ConverseCommand({
+        modelId: process.env.SUMMARY_MODEL!, messages: [{ role: 'user', content: [{ text: prompt }] }], inferenceConfig: { maxTokens: 200, temperature: 0.2 },
+        guardrailConfig: { guardrailIdentifier: process.env.GUARDRAIL_ID!, guardrailVersion: 'DRAFT' },
+      }));
+      if (r.stopReason === 'guardrail_intervened') throw new Error('guardrail intervened');
+      return r.output?.message?.content?.map(c => c.text ?? '').join('') ?? '';
+    },
   };
 }

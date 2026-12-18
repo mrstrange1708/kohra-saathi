@@ -10,6 +10,7 @@ import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as bedrock from 'aws-cdk-lib/aws-bedrock';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as evTargets from 'aws-cdk-lib/aws-events-targets';
@@ -111,6 +112,20 @@ export class KohraStack extends Stack {
     }
     steps.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-places:SearchNearby'], resources: [`arn:aws:geo-places:${this.region}::provider/default`] }));
     steps.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:PutGeofence', 'geo:BatchDeleteGeofence'], resources: [fences.attrArn] }));
+    // Owner summary: Bedrock Nova Lite behind a Guardrail. Falls back to a template if Bedrock refuses (spec §P1).
+    const guardrail = new bedrock.CfnGuardrail(this, 'SummaryGuardrail', {
+      name: 'kohra-owner-summary', description: 'Owner fog incident summaries: no advice to drive on, no insults, no personal data',
+      blockedInputMessaging: 'Blocked.', blockedOutputsMessaging: 'Blocked.',
+      topicPolicyConfig: { topicsConfig: [{ name: 'DriveThroughFog', type: 'DENY', definition: 'Telling or encouraging the driver to keep driving through dense fog or to ignore a stop.', examples: ['He should have kept driving.', 'Tell him to push on through the fog.'] }] },
+      contentPolicyConfig: { filtersConfig: ['HATE', 'INSULTS', 'VIOLENCE', 'MISCONDUCT'].map(type => ({ type, inputStrength: 'HIGH', outputStrength: 'HIGH' })) },
+      sensitiveInformationPolicyConfig: { piiEntitiesConfig: ['PHONE', 'EMAIL', 'ADDRESS'].map(type => ({ type, action: 'ANONYMIZE' })) },
+    });
+    const SUMMARY_MODEL = 'apac.amazon.nova-lite-v1:0';
+    steps.addEnvironment('SUMMARY_MODEL', SUMMARY_MODEL);
+    steps.addEnvironment('GUARDRAIL_ID', guardrail.attrGuardrailId);
+    steps.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock:InvokeModel'], resources: [
+      `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${SUMMARY_MODEL}`, 'arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0'] }));
+    steps.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock:ApplyGuardrail'], resources: [guardrail.attrGuardrailArn] }));
     const machine = new sfn.StateMachine(this, 'Incident', {
       stateMachineName: 'kohra-fog-incident',
       definitionBody: sfn.DefinitionBody.fromString(this.toJsonString(incidentDefinition(steps.functionArn))),
