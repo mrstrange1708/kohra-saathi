@@ -1,9 +1,162 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { segmentRoute, type Segment } from '@kohra/core';
 
-export const json = (statusCode: number, body: unknown): APIGatewayProxyResultV2 =>
-  ({ statusCode, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+export const LIVE_TIMERS = { ownerTimeoutSec: 180, stopTimeoutSec: 1800, stopDwellSec: 180, recoveryWaitSec: 600 };
+export const REPLAY_TIMERS = { ownerTimeoutSec: 30, stopTimeoutSec: 120, stopDwellSec: 10, recoveryWaitSec: 20 };
+const STOP_KMH = 3;
+
+export interface Req { method: string; path: string; body?: string; headers: Record<string, string | undefined>; query: Record<string, string | undefined> }
+type Res = { statusCode: number; headers?: Record<string, string>; body?: string };
+type LatLon = { lat: number; lon: number; label?: string };
+
+export interface ApiDeps {
+  ownerKey: () => Promise<string>;
+  now: () => Date;
+  webUrl: string;
+  calcRoute: (from: LatLon, to: LatLon) => Promise<{ line: [number, number][]; minutes: number }>;
+  db: {
+    putItem: (it: Record<string, unknown>) => Promise<unknown>;
+    getItem: (pk: string, sk: string) => Promise<any>;
+    update: (pk: string, sk: string, set: Record<string, unknown>) => Promise<unknown>;
+    listActiveTrips: () => Promise<any[]>;
+    recentScans: (id: string, n?: number) => Promise<Segment[][]>;
+    recentAlerts: (id: string, n?: number) => Promise<any[]>;
+    recentPositions: (id: string, n: number) => Promise<any[]>;
+    putPosition: (id: string, p: { lat: number; lon: number; speedKmh: number; at: string }) => Promise<unknown>;
+  };
+  tracker: { update: (deviceId: string, p: { lat: number; lon: number; at: string }) => Promise<unknown> };
+  sfn: { success: (token: string, output: unknown) => Promise<unknown> };
+  /** Optional hooks wired by later tasks. */
+  onApprove?: (tripId: string, incidentId: string) => Promise<Res>;
+  onReplay?: (tripId: string) => Promise<unknown>;
+}
+
+export const json = (statusCode: number, body: unknown): Res => ({ statusCode, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const sha = (s: string) => createHash('sha256').update(s).digest();
+const same = (a: string, b: string) => timingSafeEqual(sha(a), sha(b));
+
+async function isOwner(r: Req, d: ApiDeps) { const k = r.headers['x-owner-key']; return !!k && same(k, await d.ownerKey()); }
+const isDriver = (r: Req, trip: any) => !!r.query.t && !!trip?.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
+const publicTrip = ({ tokenHash, pushSubs, ownerPushSubs, pk, sk, gsi1pk, gsi1sk, ...t }: any) => t;
+
+export async function route(r: Req, d: ApiDeps): Promise<Res> {
+  const p = r.path.replace(/\/+$/, '').split('/').filter(Boolean);
+  const body = () => (r.body ? JSON.parse(r.body) : {});
+  const m = r.method.toUpperCase();
+
+  if (m === 'GET' && p[0] === 'health') return json(200, { ok: true });
+
+  if (p[0] === 'trips' && p.length === 1) {
+    if (!(await isOwner(r, d))) return json(401, { error: 'owner key required' });
+    if (m === 'GET') return json(200, (await d.db.listActiveTrips()).map(publicTrip));
+    if (m !== 'POST') return json(405, { error: 'method not allowed' });
+    const b = body();
+    if (!b.from || !b.to || !b.driverName || !b.lang) return json(400, { error: 'from, to, driverName, lang required' });
+    const { line, minutes } = await d.calcRoute(b.from, b.to);
+    const segs = segmentRoute(line, minutes);
+    const tripId = randomUUID().slice(0, 8), token = randomBytes(24).toString('base64url');
+    const mode = b.mode === 'replay' ? 'replay' : 'live';
+    await d.db.putItem({ pk: `TRIP#${tripId}`, sk: 'ROUTE', line, minutes, segs });
+    await d.db.putItem({ pk: `TRIP#${tripId}`, sk: 'META', gsi1pk: 'TRIP#ACTIVE', gsi1sk: d.now().toISOString(), tripId, status: 'ACTIVE', mode,
+      driverName: b.driverName, ownerName: b.ownerName ?? 'Malik', lang: b.lang, from: b.from, to: b.to, departAt: b.departAt ?? d.now().toISOString(),
+      routeMinutes: minutes, routeKm: Math.round(segs.at(-1)!.km), timers: mode === 'replay' ? REPLAY_TIMERS : LIVE_TIMERS,
+      tokenHash: sha(token).toString('hex'), createdAt: d.now().toISOString() });
+    return json(201, { tripId, driverUrl: `${d.webUrl}/drive/${tripId}/${token}`, routeKm: Math.round(segs.at(-1)!.km), minutes });
+  }
+
+  if (p[0] === 'trips' && p[1]) {
+    const id = p[1], pk = `TRIP#${id}`;
+    const trip = await d.db.getItem(pk, 'META');
+    if (!trip) return json(404, { error: 'trip not found' });
+    const owner = await isOwner(r, d), driver = isDriver(r, trip);
+    if (!owner && !driver) return json(403, { error: 'forbidden' });
+
+    if (m === 'GET' && p.length === 2) {
+      const [routeItem, scans, alerts, pos] = await Promise.all([d.db.getItem(pk, 'ROUTE'), d.db.recentScans(id, 1), d.db.recentAlerts(id, 10), d.db.recentPositions(id, 1)]);
+      const latest = scans.at(-1) ?? [];
+      const segments = (routeItem?.segs ?? []).map((s: Segment) => ({ ...s, fused: latest.find(x => x.idx === s.idx)?.fused }));
+      const incident = trip.activeIncidentId ? await d.db.getItem(pk, `INC#${trip.activeIncidentId}`) : trip.lastIncidentId ? await d.db.getItem(pk, `INC#${trip.lastIncidentId}`) : undefined;
+      const { stopToken, ownerToken, ...inc } = incident ?? {};
+      return json(200, { trip: publicTrip(trip), segments, line: owner ? routeItem?.line : undefined, incident: incident ? inc : undefined, alerts: alerts.map(({ pk, sk, ttl, ...a }: any) => a), position: pos[0] && (({ pk, sk, ttl, ...q }: any) => q)(pos[0]) });
+    }
+
+    if (m === 'POST' && p[2] === 'position') {
+      const b = body();
+      if (typeof b.lat !== 'number' || typeof b.lon !== 'number') return json(400, { error: 'lat, lon required' });
+      const pos = { lat: b.lat, lon: b.lon, speedKmh: Number(b.speedKmh ?? 0), at: b.at ?? d.now().toISOString() };
+      await Promise.all([d.tracker.update(id, pos), d.db.putPosition(id, pos)]);
+      const stopped = await detectStop(id, trip, pos, d);
+      return json(200, { ok: true, stopped });
+    }
+
+    if (m === 'POST' && p[2] === 'push') {
+      const b = body(); const field = owner && !driver ? 'ownerPushSubs' : 'pushSubs';
+      const subs = [...(trip[field] ?? []).filter((s: any) => s.endpoint !== b.endpoint), b].slice(-3);
+      await d.db.update(pk, 'META', { [field]: subs });
+      return json(200, { ok: true });
+    }
+
+    if (m === 'POST' && p[2] === 'replay') {
+      if (!owner) return json(401, { error: 'owner key required' });
+      if (!d.onReplay) return json(501, { error: 'replay not available' });
+      return json(202, await d.onReplay(id));
+    }
+  }
+
+  if (m === 'POST' && p[0] === 'incidents' && p[2] === 'approve' && d.onApprove) {
+    if (!(await isOwner(r, d))) return json(401, { error: 'owner key required' });
+    return d.onApprove(String(r.query.trip ?? ''), p[1]);
+  }
+
+  return json(404, { error: 'not found' });
+}
+
+/** Stopped = every position in the last `stopDwellSec` (and at least that long a streak) is below 3 km/h. */
+async function detectStop(id: string, trip: any, pos: { speedKmh: number; at: string }, d: ApiDeps) {
+  if (pos.speedKmh >= STOP_KMH || !trip.activeIncidentId) return false;
+  const inc = await d.db.getItem(`TRIP#${id}`, `INC#${trip.activeIncidentId}`);
+  if (!inc || inc.state !== 'AWAITING_STOP' || !inc.stopToken) return false;
+  const recent = await d.db.recentPositions(id, 30); // newest first
+  let streakStart = pos.at;
+  for (const q of recent) { if (q.speedKmh >= STOP_KMH) break; streakStart = q.at; }
+  if ((Date.parse(pos.at) - Date.parse(streakStart)) / 1000 < (trip.timers?.stopDwellSec ?? LIVE_TIMERS.stopDwellSec)) return false;
+  await d.db.update(`TRIP#${id}`, `INC#${trip.activeIncidentId}`, { state: 'STOPPED', stopToken: null, stoppedAt: pos.at,
+    timeline: [...(inc.timeline ?? []), { at: pos.at, event: 'STOPPED', how: 'speed' }] });
+  await d.sfn.success(inc.stopToken, { stoppedAt: pos.at, how: 'speed' });
+  return true;
+}
+
+let deps: ApiDeps | undefined;
+async function realDeps(): Promise<ApiDeps> {
+  const [{ SSMClient, GetParameterCommand }, { GeoRoutesClient, CalculateRoutesCommand }, { LocationClient, BatchUpdateDevicePositionCommand }, { SFNClient, SendTaskSuccessCommand }, db] =
+    await Promise.all([import('@aws-sdk/client-ssm'), import('@aws-sdk/client-geo-routes'), import('@aws-sdk/client-location'), import('@aws-sdk/client-sfn'), import('../lib/ddb.js')]);
+  const ssm = new SSMClient({}), geo = new GeoRoutesClient({}), loc = new LocationClient({}), sfn = new SFNClient({});
+  let key: string | undefined;
+  return {
+    ownerKey: async () => key ??= (await ssm.send(new GetParameterCommand({ Name: process.env.OWNER_KEY_PARAM!, WithDecryption: true }))).Parameter!.Value!,
+    now: () => new Date(),
+    webUrl: process.env.WEB_URL!,
+    calcRoute: async (from, to) => {
+      const r = await geo.send(new CalculateRoutesCommand({ Origin: [from.lon, from.lat], Destination: [to.lon, to.lat], TravelMode: 'Truck', LegGeometryFormat: 'Simple' }));
+      const raw = (r.Routes![0].Legs ?? []).flatMap(l => (l.Geometry?.LineString ?? []) as [number, number][]);
+      return { line: raw.filter((_, i) => i % 10 === 0 || i === raw.length - 1), minutes: Math.round(r.Routes![0].Summary!.Duration! / 60) };
+    },
+    db: { putItem: db.putItem, getItem: db.getItem, update: db.update, listActiveTrips: db.listActiveTrips, recentScans: db.recentScans,
+      recentAlerts: db.recentAlerts, recentPositions: db.recentPositions,
+      putPosition: (id, p) => db.putItem({ pk: `TRIP#${id}`, sk: `POS#${p.at}`, ...p, ttl: Math.floor(Date.now() / 1000) + 3 * 86400 }) },
+    tracker: { update: (id, p) => loc.send(new BatchUpdateDevicePositionCommand({ TrackerName: process.env.TRACKER!, Updates: [{ DeviceId: id, Position: [p.lon, p.lat], SampleTime: new Date(p.at) }] })) },
+    sfn: { success: (token, output) => sfn.send(new SendTaskSuccessCommand({ taskToken: token, output: JSON.stringify(output) })) },
+  };
+}
 
 export async function handler(e: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
-  if (e.rawPath === '/health') return json(200, { ok: true });
-  return json(404, { error: 'not found' });
+  deps ??= await realDeps();
+  const body = e.body && e.isBase64Encoded ? Buffer.from(e.body, 'base64').toString() : e.body;
+  try {
+    return await route({ method: e.requestContext.http.method, path: e.rawPath, body, headers: e.headers ?? {}, query: e.queryStringParameters ?? {} }, deps);
+  } catch (err) {
+    console.error(JSON.stringify({ msg: 'api error', path: e.rawPath, err: String(err), stack: (err as Error).stack }));
+    return json(500, { error: 'internal error' });
+  }
 }

@@ -13,6 +13,15 @@ importers:
       '@aws-sdk/client-dynamodb':
         specifier: ^3.700.0
         version: 3.1192.0
+      '@aws-sdk/client-geo-routes':
+        specifier: ^3.1192.0
+        version: 3.1192.0
+      '@aws-sdk/client-location':
+        specifier: ^3.1192.0
+        version: 3.1192.0
+      '@aws-sdk/client-sfn':
+        specifier: ^3.1192.0
+        version: 3.1192.0
       '@aws-sdk/client-ssm':
         specifier: ^3.700.0
         version: 3.1192.0
@@ -113,6 +122,14 @@ packages:
 
   '@aws-sdk/client-geo-routes@3.1192.0':
     resolution: {integrity: sha512-RyU8yowbmODdFgFttRrymtpkAC+nuxo7U04HwRpeyJomlWCdm/FjfLSqmaw+pnwce2KF9AFtj1qrGOIoaBRy1g==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-location@3.1192.0':
+    resolution: {integrity: sha512-ZAUy9y2W8CosqnrVhV5Ntia69J/TmdFN8JpWJOxWMl2d+Qn3+ffUmnCi3x1X8yzmazOib/FM79lNwczlnOFHtg==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-sfn@3.1192.0':
+    resolution: {integrity: sha512-YWfdKWKDDcvZpjX8FQAFCKf1qbX26IyqzKQj3L8KNyMYWjOKsHR2H0QQTl2MnNc1A7V6rjNZF3cSkMEXYaAi3A==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-ssm@3.1192.0':
@@ -1179,6 +1196,28 @@ snapshots:
       tslib: 2.9.1
 
   '@aws-sdk/client-geo-routes@3.1192.0':
+    dependencies:
+      '@aws-sdk/core': 3.982.1
+      '@aws-sdk/credential-provider-node': 3.973.1
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.2
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-location@3.1192.0':
+    dependencies:
+      '@aws-sdk/core': 3.982.1
+      '@aws-sdk/credential-provider-node': 3.973.1
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.2
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@aws-sdk/client-sfn@3.1192.0':
     dependencies:
       '@aws-sdk/core': 3.982.1
       '@aws-sdk/credential-provider-node': 3.973.1

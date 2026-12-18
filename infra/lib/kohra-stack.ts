@@ -9,6 +9,7 @@ import * as location from 'aws-cdk-lib/aws-location';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as targets from 'aws-cdk-lib/aws-scheduler-targets';
 import { fileURLToPath } from 'node:url';
@@ -66,6 +67,9 @@ export class KohraStack extends Stack {
     const api = this.fn('Api', 'api.ts');
     this.table.grantReadWriteData(api);
     ownerKey.grantRead(api);
+    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-routes:CalculateRoutes'], resources: [`arn:aws:geo-routes:${this.region}::provider/default`] }));
+    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:BatchUpdateDevicePosition'], resources: [tracker.attrArn] }));
+    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['states:SendTaskSuccess', 'states:SendTaskFailure'], resources: ['*'] }));
 
     const fogScan = this.fn('FogScan', 'fogScan.ts', { timeout: Duration.seconds(60) });
     this.table.grantReadWriteData(fogScan);
