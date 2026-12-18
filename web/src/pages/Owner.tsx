@@ -3,6 +3,7 @@ import maplibregl, { type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Segment } from '@kohra/core';
 import { api, store } from '../api';
+import { COGNITO, finishSignIn, idToken, signIn, signOut } from '../auth';
 import { CAT_COLOR, routeFeatures } from '../routeGeo';
 
 const MAP_KEY = import.meta.env.VITE_MAP_KEY as string;
@@ -20,6 +21,8 @@ type Trip = { trip: any; segments: Segment[]; line?: [number, number][]; inciden
 
 export default function Owner() {
   const [key, setKey] = useState(() => store.get('kohra.ownerKey') ?? '');
+  const [token, setToken] = useState(() => idToken());
+  const authed = !!(token || key);
   const [keyDraft, setKeyDraft] = useState('');
   const [trips, setTrips] = useState<any[]>([]);
   const [sel, setSel] = useState<string | null>(() => store.get('kohra.trip'));
@@ -29,20 +32,22 @@ export default function Owner() {
   const [newLink, setNewLink] = useState('');
   const mapEl = useRef<HTMLDivElement>(null), map = useRef<maplibregl.Map>(), fitted = useRef<string>('');
 
-  const call = <T,>(path: string, init: RequestInit = {}) => api<T>(path, { ...init, ownerKey: key });
+  const call = <T,>(path: string, init: RequestInit = {}) => api<T>(path, { ...init, ownerKey: key, idToken: token });
 
-  useEffect(() => { if (key) call<any[]>('/trips').then(t => { setTrips(t.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); setError(''); }).catch(e => setError(e.message)); }, [key, newLink]);
+  useEffect(() => { if (COGNITO) finishSignIn(COGNITO).then(t => t && setToken(t)).catch(e => setError(e.message)); }, []);
+
+  useEffect(() => { if (authed) call<any[]>('/trips').then(t => { setTrips(t.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); setError(''); }).catch(e => setError(e.message)); }, [authed, newLink]);
   useEffect(() => {
-    if (!key || !sel) return;
+    if (!authed || !sel) return;
     let live = true;
     const tick = () => call<Trip>(`/trips/${sel}`).then(d => live && setData(d)).catch(() => {});
     tick(); const id = setInterval(tick, 4000);
     return () => { live = false; clearInterval(id); };
-  }, [key, sel]);
+  }, [authed, sel]);
 
   // Map: Amazon Location Maps (Standard style) with the route coloured by fog category.
   useEffect(() => {
-    if (!mapEl.current || map.current || !key) return;
+    if (!mapEl.current || map.current || !authed) return;
     const m = new maplibregl.Map({ container: mapEl.current, style: STYLE, center: [79, 27.5], zoom: 5.4, attributionControl: { compact: true } });
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     m.on('load', () => {
@@ -55,7 +60,7 @@ export default function Owner() {
     });
     map.current = m;
     return () => { m.remove(); map.current = undefined; };
-  }, [key]);
+  }, [authed]);
 
   useEffect(() => {
     const m = map.current; if (!m || !data || !m.isStyleLoaded()) return;
@@ -86,10 +91,12 @@ export default function Owner() {
     catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
-  if (!key) return (
+  if (!authed) return (
     <main className="owner gate">
       <form onSubmit={e => { e.preventDefault(); store.set('kohra.ownerKey', keyDraft.trim()); setKey(keyDraft.trim()); }}>
         <h1>Kohra Saathi fleet</h1>
+        {COGNITO && <><button type="button" onClick={() => signIn(COGNITO!)}>Sign in to your fleet</button><p className="or">or use an owner key</p></>}
+        {error && <p className="err" role="alert">{error}</p>}
         <label htmlFor="k">Owner key</label>
         <input id="k" value={keyDraft} onChange={e => setKeyDraft(e.target.value)} autoComplete="off" required />
         <button type="submit">Open dashboard</button>
@@ -107,6 +114,7 @@ export default function Owner() {
       <aside className="panel">
         <header>
           <h1>Kohra Saathi</h1>
+          {token && COGNITO && <button className="ghost signout" onClick={() => signOut(COGNITO!)}>Sign out</button>}
           <select aria-label="Trip" value={sel ?? ''} onChange={e => { setSel(e.target.value); store.set('kohra.trip', e.target.value); fitted.current = ''; }}>
             <option value="" disabled>Choose a trip</option>
             {trips.map(t => <option key={t.tripId} value={t.tripId}>{t.driverName} · {t.from?.label} to {t.to?.label}{t.mode === 'replay' ? ' (replay)' : ''}</option>)}

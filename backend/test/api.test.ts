@@ -146,3 +146,14 @@ test('CORS preflight (OPTIONS) is always 204, even on owner-only paths', async (
   expect((await route(req('OPTIONS', '/trips'), fake())).statusCode).toBe(204);
   expect((await route(req('OPTIONS', '/incidents/x/approve'), fake())).statusCode).toBe(204);
 });
+
+test('a valid Cognito owner token works in place of the owner key; a bad one is 401', async () => {
+  const d = fake({ verifyOwnerToken: async t => t === 'good.jwt' });
+  expect((await route(req('GET', '/trips', undefined, { authorization: 'Bearer good.jwt' }), d)).statusCode).toBe(200);
+  expect((await route(req('GET', '/trips', undefined, { authorization: 'Bearer forged.jwt' }), d)).statusCode).toBe(401);
+  expect((await route(req('GET', '/trips', undefined, { authorization: 'good.jwt' }), d)).statusCode).toBe(401); // no Bearer scheme
+});
+test('verifier throwing (expired / wrong pool) is 401, not 500', async () => {
+  const d = fake({ verifyOwnerToken: async () => { throw new Error('Token expired'); } });
+  expect((await route(req('GET', '/trips', undefined, { authorization: 'Bearer x' }), d)).statusCode).toBe(401);
+});

@@ -10,6 +10,7 @@ import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as bedrock from 'aws-cdk-lib/aws-bedrock';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as events from 'aws-cdk-lib/aws-events';
@@ -87,9 +88,29 @@ export class KohraStack extends Stack {
 
     const http = new apigw.HttpApi(this, 'Http', {
       apiName: 'kohra-api',
-      corsPreflight: { allowOrigins: ['*'], allowMethods: [apigw.CorsHttpMethod.ANY], allowHeaders: ['content-type', 'x-owner-key'] },
+      corsPreflight: { allowOrigins: ['*'], allowMethods: [apigw.CorsHttpMethod.ANY], allowHeaders: ['content-type', 'x-owner-key', 'authorization'] },
     });
     http.addRoutes({ path: '/{proxy+}', methods: [apigw.HttpMethod.ANY], integration: new HttpLambdaIntegration('ApiInt', api) });
+
+    // ---- Owner sign-in: Cognito user pool, invite-only, code + PKCE from the dashboard ----
+    const pool = new cognito.UserPool(this, 'Owners', {
+      userPoolName: 'kohra-owners', selfSignUpEnabled: false, signInAliases: { email: true }, autoVerify: { email: true },
+      passwordPolicy: { minLength: 12 }, mfa: cognito.Mfa.OPTIONAL, mfaSecondFactor: { otp: true, sms: false },
+      accountRecovery: cognito.AccountRecovery.EMAIL_ONLY, removalPolicy: RemovalPolicy.DESTROY,
+      userInvitation: { emailSubject: 'Kohra Saathi fleet dashboard invite', emailBody: 'Sign in to the Kohra Saathi fleet dashboard with {username} and temporary password {####}' },
+    });
+    const authDomain = pool.addDomain('OwnersDomain', { cognitoDomain: { domainPrefix: `kohra-saathi-${this.account}` } });
+    const ownerClient = pool.addClient('OwnerWeb', {
+      userPoolClientName: 'kohra-owner-web', generateSecret: false, preventUserExistenceErrors: true, enableTokenRevocation: true,
+      idTokenValidity: Duration.hours(1), accessTokenValidity: Duration.hours(1), refreshTokenValidity: Duration.days(1),
+      oAuth: { flows: { authorizationCodeGrant: true }, scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
+        callbackUrls: [`${webUrl}/owner`, 'http://localhost:5173/owner'], logoutUrls: [`${webUrl}/owner`, 'http://localhost:5173/owner'] },
+    });
+    api.addEnvironment('USER_POOL_ID', pool.userPoolId);
+    api.addEnvironment('USER_POOL_CLIENT', ownerClient.userPoolClientId);
+    new CfnOutput(this, 'UserPoolId', { value: pool.userPoolId });
+    new CfnOutput(this, 'UserPoolClient', { value: ownerClient.userPoolClientId });
+    new CfnOutput(this, 'AuthDomain', { value: authDomain.baseUrl() });
 
     const vapidPublic = ssm.StringParameter.valueForStringParameter(this, '/kohra/vapid-public');
     const notify = this.fn('Notify', 'notify.ts');

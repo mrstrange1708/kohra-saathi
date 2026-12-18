@@ -12,6 +12,8 @@ type LatLon = { lat: number; lon: number; label?: string };
 
 export interface ApiDeps {
   ownerKey: () => Promise<string>;
+  /** Cognito owner sign-in: true for a valid ID token from the fleet user pool. */
+  verifyOwnerToken?: (jwt: string) => Promise<boolean>;
   now: () => Date;
   webUrl: string;
   calcRoute: (from: LatLon, to: LatLon) => Promise<{ line: [number, number][]; minutes: number }>;
@@ -39,7 +41,11 @@ export const json = (statusCode: number, body: unknown): Res => ({ statusCode, h
 const sha = (s: string) => createHash('sha256').update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(sha(a), sha(b));
 
-async function isOwner(r: Req, d: ApiDeps) { const k = r.headers['x-owner-key']; return !!k && same(k, await d.ownerKey()); }
+async function isOwner(r: Req, d: ApiDeps) {
+  const bearer = /^Bearer (\S+)$/.exec(r.headers['authorization'] ?? '')?.[1];
+  if (bearer && d.verifyOwnerToken) return d.verifyOwnerToken(bearer).catch(() => false);
+  const k = r.headers['x-owner-key']; return !!k && same(k, await d.ownerKey());
+}
 const isDriver = (r: Req, trip: any) => trip?.status === 'ACTIVE' && !!r.query.t && !!trip.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/];
 const B64URL = /^[A-Za-z0-9_-]{1,200}$/;
@@ -169,9 +175,14 @@ async function realDeps(): Promise<ApiDeps> {
   const [{ S3Client, GetObjectCommand }, { getSignedUrl }] = await Promise.all([import('@aws-sdk/client-s3'), import('@aws-sdk/s3-request-presigner')]);
   const s3 = new S3Client({});
   const ssm = new SSMClient({}), geo = new GeoRoutesClient({}), loc = new LocationClient({}), sfn = new SFNClient({});
-  let key: string | undefined;
+  let key: string | undefined, verifier: any;
   return {
     ownerKey: async () => key ??= (await ssm.send(new GetParameterCommand({ Name: process.env.OWNER_KEY_PARAM!, WithDecryption: true }))).Parameter!.Value!,
+    verifyOwnerToken: async jwt => {
+      const { CognitoJwtVerifier } = await import('aws-jwt-verify');
+      verifier ??= CognitoJwtVerifier.create({ userPoolId: process.env.USER_POOL_ID!, clientId: process.env.USER_POOL_CLIENT!, tokenUse: 'id' });
+      await verifier.verify(jwt); return true;
+    },
     now: () => new Date(),
     webUrl: process.env.WEB_URL!,
     calcRoute: async (from, to) => {
