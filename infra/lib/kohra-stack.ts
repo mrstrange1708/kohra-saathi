@@ -78,7 +78,7 @@ export class KohraStack extends Stack {
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-routes:CalculateRoutes'], resources: [`arn:aws:geo-routes:${this.region}::provider/default`] }));
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:BatchUpdateDevicePosition'], resources: [tracker.attrArn] }));
 
-    const fogScan = this.fn('FogScan', 'fogScan.ts', { timeout: Duration.seconds(60) });
+    const fogScan = this.fn('FogScan', 'fogScan.ts', { timeout: Duration.seconds(90), memory: 1024 });
     this.table.grantReadWriteData(fogScan);
     new scheduler.Schedule(this, 'FogScanEvery10Min', {
       scheduleName: 'kohra-fog-scan', description: 'Fog scan for live trips and the corridor recorder',
@@ -117,7 +117,8 @@ export class KohraStack extends Stack {
       name: 'kohra-owner-summary', description: 'Owner fog incident summaries: no advice to drive on, no insults, no personal data',
       blockedInputMessaging: 'Blocked.', blockedOutputsMessaging: 'Blocked.',
       topicPolicyConfig: { topicsConfig: [{ name: 'DriveThroughFog', type: 'DENY', definition: 'Telling or encouraging the driver to keep driving through dense fog or to ignore a stop.', examples: ['He should have kept driving.', 'Tell him to push on through the fog.'] }] },
-      contentPolicyConfig: { filtersConfig: ['HATE', 'INSULTS', 'VIOLENCE', 'MISCONDUCT'].map(type => ({ type, inputStrength: 'HIGH', outputStrength: 'HIGH' })) },
+      contentPolicyConfig: { filtersConfig: [...['HATE', 'INSULTS', 'VIOLENCE', 'MISCONDUCT'].map(type => ({ type, inputStrength: 'HIGH', outputStrength: 'HIGH' })),
+        { type: 'PROMPT_ATTACK', inputStrength: 'HIGH', outputStrength: 'NONE' }] },
       sensitiveInformationPolicyConfig: { piiEntitiesConfig: ['PHONE', 'EMAIL', 'ADDRESS'].map(type => ({ type, action: 'ANONYMIZE' })) },
     });
     const SUMMARY_MODEL = 'apac.amazon.nova-lite-v1:0';

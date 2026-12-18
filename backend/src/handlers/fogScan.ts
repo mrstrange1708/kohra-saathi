@@ -1,6 +1,7 @@
 import { fuseSegments, hazardAhead, positionKm, tripNow, type Hazard, type Metar, type Segment, type WeatherAt } from '@kohra/core';
 import { cellKey, getModel } from '../lib/openmeteo.js';
 import { getMetars } from '../lib/aviationweather.js';
+import { getImd } from '../lib/imd.js';
 
 export interface TripMeta { tripId: string; mode: 'live' | 'replay'; status: string; driverName: string; ownerName: string; lang: string;
   replayStart?: string; replayStartedAt?: string; speed?: number; headsUpSegs?: number[]; activeIncidentId?: string }
@@ -11,7 +12,9 @@ export interface ScanDeps {
   latestPosition: (tripId: string) => Promise<{ lat: number; lon: number } | undefined>;
   getActiveIncident: (tripId: string) => Promise<unknown | undefined>;
   putScan: (tripId: string, at: string, segs: Segment[]) => Promise<unknown>;
-  weather: { getModel: (cells: { lat: number; lon: number }[], hourIso: string) => Promise<Map<string, WeatherAt>>; getMetars: () => Promise<Metar[]> };
+  weather: { getModel: (cells: { lat: number; lon: number }[], hourIso: string) => Promise<Map<string, WeatherAt>>; getMetars: () => Promise<Metar[]>;
+    /** IMD highway fog warning colour at a point (live only: no archive for past nights). */
+    getImd?: () => Promise<(s: { lat: number; lon: number }) => 1 | 2 | undefined> };
   /** Replay mode reads the recorded night instead of the network. */
   replaySource?: (trip: TripMeta, nowIso: string) => Promise<{ weatherAt: (lat: number, lon: number) => WeatherAt | undefined; metars: Metar[] }>;
   startIncident: (trip: TripMeta, hazard: Hazard, driverKm: number, nowIso: string) => Promise<unknown>;
@@ -26,13 +29,13 @@ const settle = async <X>(p: Promise<X>, fallback: X, what: string) => {
 export async function scanTrip(trip: TripMeta, d: ScanDeps) {
   const nowIso = tripNow(trip, d.now()).toISOString();
   const segs = await d.getSegments(trip.tripId);
-  let src;
+  let src, imd;
   if (trip.mode === 'replay' && d.replaySource) src = await d.replaySource(trip, nowIso);
   else {
-    const [model, metars] = await Promise.all([settle(d.weather.getModel(segs, nowIso), new Map(), 'open-meteo'), settle(d.weather.getMetars(), [], 'metar')]);
-    src = { weatherAt: (lat: number, lon: number) => model.get(cellKey(lat, lon)), metars };
+    const [model, metars, imdAt] = await liveSources(segs, nowIso, d);
+    src = { weatherAt: (lat: number, lon: number) => model.get(cellKey(lat, lon)), metars }; imd = imdAt;
   }
-  const fused = fuseSegments(segs, nowIso, src.weatherAt, src.metars);
+  const fused = fuseSegments(segs, nowIso, src.weatherAt, src.metars, imd);
   await d.putScan(trip.tripId, nowIso, fused);
   const pos = await d.latestPosition(trip.tripId);
   const driverKm = pos ? positionKm(fused, pos) : 0;
@@ -41,6 +44,10 @@ export async function scanTrip(trip: TripMeta, d: ScanDeps) {
   else if (hazard?.kind === 'HEADS_UP' && !trip.headsUpSegs?.includes(hazard.segIdx)) await d.headsUp(trip, hazard);
   return { nowIso, driverKm, hazard };
 }
+
+const liveSources = (pts: { lat: number; lon: number }[], nowIso: string, d: ScanDeps) => Promise.all([
+  settle(d.weather.getModel(pts, nowIso), new Map<string, WeatherAt>(), 'open-meteo'), settle(d.weather.getMetars(), [], 'metar'),
+  d.weather.getImd ? settle(d.weather.getImd(), undefined, 'imd') : undefined]);
 
 /** Live recorder (spec §4.11): every 10 min, three corridors, so tonight becomes a second replayable night. */
 export const CORRIDORS: Record<string, [string, number, number][]> = {
@@ -54,8 +61,8 @@ export const CORRIDORS: Record<string, [string, number, number][]> = {
 export async function recordCorridors(d: ScanDeps) {
   const nowIso = d.now().toISOString();
   const pts = Object.entries(CORRIDORS).flatMap(([corridor, list]) => list.map(([name, lat, lon], idx) => ({ corridor, name, idx, lat, lon, km: 0, etaOffsetMin: 0 })));
-  const [model, metars] = await Promise.all([settle(d.weather.getModel(pts, nowIso), new Map(), 'open-meteo'), settle(d.weather.getMetars(), [], 'metar')]);
-  const fused = fuseSegments(pts, nowIso, (lat, lon) => model.get(cellKey(lat, lon)), metars);
+  const [model, metars, imd] = await liveSources(pts, nowIso, d);
+  const fused = fuseSegments(pts, nowIso, (lat, lon) => model.get(cellKey(lat, lon)), metars, imd);
   await d.putObs(nowIso, fused.map((s, i) => ({ corridor: pts[i].corridor, name: pts[i].name, lat: s.lat, lon: s.lon, model: model.get(cellKey(s.lat, s.lon)), fused: s.fused })));
   return pts.length;
 }
@@ -65,7 +72,7 @@ export async function handler(e: { tripId?: string } = {}) {
   const { startIncident, headsUp } = await import('../lib/actions.js');
   const deps: ScanDeps = {
     now: () => new Date(), getSegments: db.getSegments, latestPosition: db.latestPosition, getActiveIncident: db.getActiveIncident,
-    putScan: db.putScan, putObs: db.putObs, weather: { getModel, getMetars: () => getMetars() }, startIncident, headsUp,
+    putScan: db.putScan, putObs: db.putObs, weather: { getModel, getMetars: () => getMetars(), getImd }, startIncident, headsUp,
   };
   if (e.tripId) { const t = await db.getTrip(e.tripId); return t ? scanTrip(t as TripMeta, deps) : { error: 'no trip' }; }
   const trips = await db.listActiveTrips();

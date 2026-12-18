@@ -1,5 +1,6 @@
 import { test, expect, vi } from 'vitest';
 import { segmentRoute, type Metar } from '@kohra/core';
+import { cellKey } from '../src/lib/openmeteo.js';
 import { scanTrip, recordCorridors, type ScanDeps, type TripMeta } from '../src/handlers/fogScan.js';
 
 const segs = segmentRoute([[80.0, 26.76], [80.88, 26.76]], 90); // ~88 km west->east ending at Lucknow airport
@@ -51,4 +52,18 @@ test('recorder writes one observation per corridor point even when APIs fail', a
   const n = await recordCorridors(d);
   expect(n).toBeGreaterThan(15);
   expect(d.putObs).toHaveBeenCalledTimes(1);
+});
+
+test('IMD red warning on the highway raises a clear model to DENSE, tagged OFFICIAL', async () => {
+  const model = new Map(segs.map(s => [cellKey(s.lat, s.lon), { visM: 5000 }])) as any;
+  const d = deps({ weather: { getModel: async () => model, getMetars: async () => [], getImd: async () => () => 1 } });
+  await scanTrip(trip, d);
+  expect(d.saved[0].fused[0].fused).toMatchObject({ category: 'DENSE' });
+  expect(d.saved[0].fused[0].fused.tags).toContain('OFFICIAL');
+});
+
+test('IMD down -> scan still completes without the official layer', async () => {
+  const d = deps({ weather: { getModel: async () => new Map(), getMetars: async () => [], getImd: async () => { throw new Error('imd 503'); } } });
+  await expect(scanTrip(trip, d)).resolves.toBeDefined();
+  expect(d.saved[0].fused[0].fused.tags ?? []).not.toContain('OFFICIAL');
 });
