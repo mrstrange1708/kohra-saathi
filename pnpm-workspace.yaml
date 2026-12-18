@@ -4,5 +4,5 @@ packages:
   - infra
   - web
   - scripts
-onlyBuiltDependencies:
-  - esbuild
+allowBuilds:
+  esbuild: true
