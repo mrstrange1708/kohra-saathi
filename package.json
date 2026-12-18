@@ -1,0 +1,10 @@
+{
+  "name": "kohra-saathi",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "build": "pnpm -r --if-present build"
+  },
+  "engines": { "node": ">=22" }
+}
