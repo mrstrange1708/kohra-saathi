@@ -66,3 +66,13 @@ test('owner messages are plain text for the dashboard', async () => {
   expect(r.text).toContain('Sukhwinder');
   expect(d.synth).not.toHaveBeenCalled();
 });
+
+test('every alert emits one CloudWatch EMF AlertsSent metric by recipient and kind', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  await notify({ tripId: 't1', to: 'driver', key: 'stopAhead', vars }, deps('hi'));
+  const emf = log.mock.calls.map(c => String(c[0])).filter(s => s.includes('_aws')).map(s => JSON.parse(s));
+  log.mockRestore();
+  expect(emf).toHaveLength(1);
+  expect(emf[0]).toMatchObject({ AlertsSent: 1, To: 'driver', Key: 'stopAhead',
+    _aws: { CloudWatchMetrics: [{ Namespace: 'KohraSaathi', Dimensions: [['To', 'Key']], Metrics: [{ Name: 'AlertsSent', Unit: 'Count' }] }] } });
+});

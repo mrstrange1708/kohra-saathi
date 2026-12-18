@@ -18,6 +18,7 @@ import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as evTargets from 'aws-cdk-lib/aws-events-targets';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as cw from 'aws-cdk-lib/aws-cloudwatch';
 import { incidentDefinition } from './incident-asl.js';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as targets from 'aws-cdk-lib/aws-scheduler-targets';
@@ -220,6 +221,15 @@ export function onSubscribe(ctx) {
       restrictions: { allowActions: ['geo-maps:GetTile', 'geo-maps:GetStaticMap'], allowResources: [`arn:aws:geo-maps:${this.region}::provider/default`],
         allowReferers: [`https://main.${app.attrDefaultDomain}/*`, 'http://localhost:5173/*'] },
     });
+    // ---- One dashboard: is the co-driver doing its job tonight? ----
+    const dash = new cw.Dashboard(this, 'Dashboard', { dashboardName: 'kohra-saathi', defaultInterval: Duration.hours(12) });
+    const sfnMetric = (m: string, color: string) => new cw.Metric({ namespace: 'AWS/States', metricName: m, dimensionsMap: { StateMachineArn: machine.stateMachineArn }, statistic: 'Sum', period: Duration.minutes(10), color });
+    dash.addWidgets(
+      new cw.GraphWidget({ title: 'Alerts sent (driver and owner)', width: 12, left: [new cw.MathExpression({ expression: "SEARCH('{KohraSaathi,To,Key} MetricName=\"AlertsSent\"', 'Sum', 600)", label: '' })] }),
+      new cw.GraphWidget({ title: 'Fog incidents (Step Functions)', width: 12, left: [sfnMetric('ExecutionsStarted', '#1f77b4'), sfnMetric('ExecutionsSucceeded', '#2ca02c'), sfnMetric('ExecutionsFailed', '#d62728')] }),
+      new cw.GraphWidget({ title: 'Lambda errors', width: 12, left: this.fns.map(f => f.metricErrors({ period: Duration.minutes(10), label: f.node.id })) }),
+      new cw.GraphWidget({ title: 'Fog scan duration (p95, ms)', width: 12, left: [fogScan.metricDuration({ statistic: 'p95', period: Duration.minutes(10) })] }),
+    );
     new CfnOutput(this, 'MapKeyName', { value: mapKey.keyName });
 
     new CfnOutput(this, 'StateMachineArn', { value: machine.stateMachineArn });
@@ -232,8 +242,10 @@ export function onSubscribe(ctx) {
     new CfnOutput(this, 'AmplifyBranch', { value: branch.branchName });
   }
 
+  readonly fns: lambda.IFunction[] = [];
   fn(id: string, file: string, opts: { timeout?: Duration; memory?: number } = {}) {
-    return new NodejsFunction(this, id, {
+    const f = new NodejsFunction(this, id, {
+      tracing: lambda.Tracing.ACTIVE,
       entry: backend(file),
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
@@ -243,5 +255,7 @@ export function onSubscribe(ctx) {
       bundling: { format: OutputFormat.ESM, target: 'node22', sourceMap: true, mainFields: ['module', 'main'],
         banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);" },
     });
+    this.fns.push(f);
+    return f;
   }
 }
