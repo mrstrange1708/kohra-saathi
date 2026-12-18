@@ -58,6 +58,7 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
   const body = () => (r.body ? JSON.parse(r.body) : {});
   const m = r.method.toUpperCase();
 
+  if (m === 'OPTIONS') return { statusCode: 204 }; // CORS preflight: API Gateway adds the CORS headers
   if (m === 'GET' && p[0] === 'health') return json(200, { ok: true });
   if (m === 'GET' && p[0] === 'audio' && p.length === 2 && /^[a-f0-9]{40}\.mp3$/.test(p[1]) && d.presignAudio)
     return { statusCode: 302, headers: { location: await d.presignAudio(`audio/${p[1]}`), 'cache-control': 'no-store' } };

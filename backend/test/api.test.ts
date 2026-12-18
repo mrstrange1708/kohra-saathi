@@ -141,3 +141,8 @@ test('POST /trips mode=replay uses the recorded night route (no from/to needed)'
   const b = JSON.parse(r.body!);
   expect(d.items.get(`TRIP#${b.tripId}|META`)).toMatchObject({ mode: 'replay', from: { label: 'Delhi' } });
 });
+
+test('CORS preflight (OPTIONS) is always 204, even on owner-only paths', async () => {
+  expect((await route(req('OPTIONS', '/trips'), fake())).statusCode).toBe(204);
+  expect((await route(req('OPTIONS', '/incidents/x/approve'), fake())).statusCode).toBe(204);
+});

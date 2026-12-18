@@ -1,0 +1,25 @@
+// Headless screenshots of the live site for visual QA and the README. Usage: pnpm tsx shots.ts <tripId> <driverUrl>
+import puppeteer from 'puppeteer-core';
+import { readFileSync, mkdirSync } from 'node:fs';
+const [tripId, driverUrl] = process.argv.slice(2);
+const WEB = 'https://main.d3i8tl85zcx8l5.amplifyapp.com';
+const key = readFileSync(new URL('../.local/owner-key', import.meta.url), 'utf8').trim();
+mkdirSync(new URL('../docs/shots/', import.meta.url), { recursive: true });
+const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
+const p = await b.newPage();
+await p.setViewport({ width: 1440, height: 900 });
+await p.goto(WEB + '/', { waitUntil: 'networkidle2' });
+await p.evaluate((k, t) => { localStorage.setItem('kohra.ownerKey', k); localStorage.setItem('kohra.trip', t); }, key, tripId);
+await p.goto(WEB + '/owner', { waitUntil: 'networkidle2' });
+await new Promise(r => setTimeout(r, 6000));
+await p.screenshot({ path: new URL('../docs/shots/owner.png', import.meta.url).pathname });
+const d = await b.newPage();
+await d.setViewport({ width: 412, height: 860, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+await d.goto(WEB + '/', { waitUntil: 'networkidle2' });
+await d.evaluate(() => localStorage.setItem('kohra.lang', 'pa'));
+await d.goto(driverUrl, { waitUntil: 'networkidle2' });
+await d.click('button.start').catch(() => {});
+await new Promise(r => setTimeout(r, 3000));
+await d.screenshot({ path: new URL('../docs/shots/driver.png', import.meta.url).pathname });
+await b.close();
+console.log('ok');

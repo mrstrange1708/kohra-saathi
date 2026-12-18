@@ -15,9 +15,9 @@ export function driverView(x: { segments: Segment[]; km: number; incident?: any 
   const inc = x.incident;
   if (inc && ['ALERTED', 'AWAITING_STOP'].includes(inc.state)) {
     const named = inc.stop?.kind && inc.stop.kind !== 'NONE';
-    return { kind: 'STOP', stopName: named ? inc.stop.name : undefined, stopKm: named ? Math.max(0, Math.round(inc.stop.km - x.km)) : undefined, visM: inc.hazard?.fused?.visM, fog: 0.85 };
+    return { kind: 'STOP', stopName: named ? inc.stop.name : undefined, stopKm: named ? Math.max(0, Math.round(inc.stop.km - x.km)) : undefined, visM: inc.hazard?.fused?.visM, fog: 0.4 };
   }
-  if (inc?.state === 'STOPPED') return { kind: 'WAITING', ownerApproved: inc.ownerState === 'APPROVED', fog: 0.7 };
+  if (inc?.state === 'STOPPED') return { kind: 'WAITING', ownerApproved: inc.ownerState === 'APPROVED', fog: 0.6 };
   if (inc?.state === 'RECOVERED') return { kind: 'GO', fog: 0.1 };
   const h = hazardAhead(x.segments, x.km);
   if (!h) return { kind: 'CLEAR', fog: 0 };

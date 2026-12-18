@@ -34,6 +34,7 @@ button { font: inherit; cursor: pointer; }
 .tape { height: 22px; margin: -4px -20px 18px; background: repeating-linear-gradient(135deg, var(--white) 0 22px, var(--red) 22px 44px); border-bottom: 2px solid rgba(0,0,0,.25); }
 
 .status { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.state-STOP .status, .state-WAITING .status, .cat-VERY_DENSE .status { text-shadow: 0 2px 14px rgba(0,0,0,.35); }
 .status h1 { margin: 0; font-size: clamp(44px, 13vw, 88px); line-height: 1.05; font-weight: 800; letter-spacing: -.01em; }
 .status .where { margin: 0; font-size: clamp(26px, 7vw, 44px); font-weight: 600; }
 .status .vis { margin: 0; font-size: 20px; font-weight: 600; opacity: .9; }
@@ -67,3 +68,37 @@ button { font: inherit; cursor: pointer; }
 .home h1 { font-size: clamp(40px, 9vw, 64px); margin: 0 0 16px; }
 .home p { font-size: 19px; line-height: 1.55; color: var(--fog); }
 .cta { display: inline-block; margin-top: 24px; padding: 14px 22px; border-radius: 12px; background: var(--amber); color: var(--ink); font-weight: 700; text-decoration: none; }
+
+/* ---------- Owner dashboard: daylight, the map is the hero ---------- */
+.owner { display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 100dvh; background: var(--paper); color: var(--ink); }
+.owner .map { min-height: 100dvh; }
+.panel { overflow-y: auto; max-height: 100dvh; padding: 22px 22px 40px; background: var(--paper); border-left: 1px solid #d5dce2; display: flex; flex-direction: column; gap: 20px; }
+.panel h1 { margin: 0 0 12px; font-size: 26px; font-weight: 800; }
+.panel h2 { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+.panel p { margin: 4px 0; line-height: 1.45; font-size: 15px; }
+.panel select, .gate input { width: 100%; padding: 11px 12px; border: 1px solid #b9c4cd; border-radius: 10px; background: #fff; color: var(--ink); font: inherit; }
+.panel .ghost { width: 100%; margin-top: 10px; padding: 11px; border-radius: 10px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); font-weight: 600; }
+.panel .link a { color: var(--ink); font-weight: 600; }
+.panel .err { color: var(--red); font-weight: 600; }
+.trip .now { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.worst, .swatches li { display: flex; align-items: center; gap: 8px; }
+.worst i, .swatches i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; flex: none; }
+.incident { padding: 16px; border-radius: 14px; background: #fff; border: 2px solid var(--slate); }
+.incident.asking { border-color: var(--red); background: #fff6f4; }
+.incident.asking::before { content: ''; display: block; height: 12px; margin: -16px -16px 14px; border-radius: 12px 12px 0 0; background: repeating-linear-gradient(135deg, var(--white) 0 14px, var(--red) 14px 28px); }
+.allow { width: 100%; margin-top: 12px; padding: 16px; border: 0; border-radius: 12px; background: var(--red); color: var(--white); font-size: 19px; font-weight: 800; }
+.timeline ol { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid #c3ccd4; }
+.timeline li { position: relative; display: grid; grid-template-columns: 74px 1fr; gap: 8px; padding: 6px 0; font-size: 15px; }
+.timeline li::before { content: ''; position: absolute; left: -20px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+.timeline time { white-space: nowrap; color: var(--mute); font-variant-numeric: tabular-nums; }
+.legend dl { margin: 0; display: grid; grid-template-columns: 88px 1fr; gap: 6px 10px; font-size: 14px; }
+.legend dt { font-weight: 700; } .legend dd { margin: 0; color: #33414e; }
+.swatches { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 14px; }
+.gate { display: grid; place-items: center; grid-template-columns: 1fr; }
+.gate form { width: min(380px, 100% - 32px); display: grid; gap: 10px; }
+.gate button { padding: 12px; border: 0; border-radius: 10px; background: var(--ink); color: var(--white); font-weight: 700; }
+@media (max-width: 860px) {
+  .owner { grid-template-columns: 1fr; }
+  .owner .map { min-height: 48dvh; }
+  .panel { max-height: none; border-left: 0; border-top: 1px solid #d5dce2; }
+}

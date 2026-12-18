@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 OUT=.local/outputs.json
 APP=$(python3 -c "import json;print(json.load(open('$OUT'))['KohraSaathi']['AmplifyAppId'])")
 API=$(python3 -c "import json;print(json.load(open('$OUT'))['KohraSaathi']['ApiUrl'])")
-VITE_API_URL="$API" pnpm -C web build >/dev/null
+KEY=$(aws location describe-key --profile kohra --key-name kohra-web-maps --query Key --output text)
+VITE_API_URL="$API" VITE_MAP_KEY="$KEY" pnpm -C web build >/dev/null
 rm -f .local/web.zip && (cd web/dist && zip -qr ../../.local/web.zip .)
 read -r JOB URL < <(aws amplify create-deployment --profile kohra --app-id "$APP" --branch-name main --query '[jobId,zipUploadUrl]' --output text)
 curl -sf -XPUT -H 'Content-Type: application/zip' --data-binary @.local/web.zip "$URL" >/dev/null

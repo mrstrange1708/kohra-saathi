@@ -147,6 +147,14 @@ export class KohraStack extends Stack {
     for (const f of [api, steps, geoEvent, replay])
       f.addToRolePolicy(new iam.PolicyStatement({ actions: ['states:SendTaskSuccess', 'states:SendTaskFailure', 'states:SendTaskHeartbeat'], resources: [machineArn] }));
 
+    // Browser map tiles for the owner dashboard (Amazon Location Maps v2), restricted to our site.
+    const mapKey = new location.CfnAPIKey(this, 'MapKey', {
+      keyName: 'kohra-web-maps', noExpiry: true, description: 'kohra-saathi dashboard map tiles',
+      restrictions: { allowActions: ['geo-maps:GetTile', 'geo-maps:GetStaticMap'], allowResources: [`arn:aws:geo-maps:${this.region}::provider/default`],
+        allowReferers: [`https://main.${app.attrDefaultDomain}/*`, 'http://localhost:5173/*'] },
+    });
+    new CfnOutput(this, 'MapKeyName', { value: mapKey.keyName });
+
     new CfnOutput(this, 'StateMachineArn', { value: machine.stateMachineArn });
 
     new CfnOutput(this, 'NotifyFn', { value: notify.functionName });
