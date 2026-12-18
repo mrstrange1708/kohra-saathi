@@ -1,0 +1,23 @@
+import type { Category, Fused, FuseInput } from './types.js';
+import { classify, severity } from './fog.js';
+
+const MAX_METAR_KM = 50, MAX_METAR_AGE_MIN = 90;
+
+/** Spec §4.3: measured wins; model is an estimate; IMD/physics only ever escalate. */
+export function fuse(i: FuseInput): Fused {
+  const nowMs = Date.parse(i.now);
+  const m = i.metar;
+  const metarOk = m && !Number.isNaN(m.visM) && m.distKm <= MAX_METAR_KM
+    && (nowMs - Date.parse(m.obsTime)) / 60000 <= MAX_METAR_AGE_MIN;
+
+  let out: Fused;
+  if (metarOk) out = { category: classify(m.visM), visM: m.visM, source: 'MEASURED', tags: [], observedAt: m.obsTime, station: m.icao };
+  else if (i.modelVisM !== undefined) out = { category: classify(i.modelVisM), visM: i.modelVisM, source: 'ESTIMATE', tags: [] };
+  else out = { category: 'UNKNOWN', source: 'NONE', tags: [] };
+
+  const raiseTo = (c: Category) => { if (severity(out.category) < severity(c)) out.category = c; };
+  if (i.imdColor === 1 || i.imdColor === 2) { raiseTo(i.imdColor === 1 ? 'DENSE' : 'MODERATE'); out.tags.push('OFFICIAL'); }
+  const p = i.physics;
+  if (p && p.isNight && p.rh >= 97 && p.tC - p.tdC < 1.5 && p.windKmh < 8) { raiseTo('MODERATE'); out.tags.push('RISK'); }
+  return out;
+}
