@@ -311,6 +311,13 @@ Problem with stats, persona, architecture diagram, the AWS table (§3), the hone
 - Replay
 - README + LIMITS
 
+**P1, extra AWS (user asked for maximum AWS). Each item has a real job, not decoration:**
+- **Amazon Cognito:** real owner login, replacing the demo key.
+- **AWS AppSync Events:** live push of incident and position updates to the owner map and driver screen, replacing 5 s polling.
+- **Amazon Transcribe (streaming, hi-IN/pa-IN/ta-IN…):** the driver says "haan, ruk gaya" hands-free instead of tapping. This is a safety win.
+- **Bedrock Guardrails:** applied to the owner summary.
+- **AWS X-Ray + Powertools:** traces across API → Step Functions → Lambda, shown in the video's AWS walkthrough.
+
 **P1:**
 - IMD official-warning fusion
 - Translate for the other 8 languages
