@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import maplibregl, { type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Segment } from '@kohra/core';
+import { LIVE, onTripChange } from '../live';
 import { api, store } from '../api';
 import { COGNITO, finishSignIn, idToken, signIn, signOut } from '../auth';
 import { CAT_COLOR, routeFeatures } from '../routeGeo';
@@ -41,8 +42,8 @@ export default function Owner() {
     if (!authed || !sel) return;
     let live = true;
     const tick = () => call<Trip>(`/trips/${sel}`).then(d => live && setData(d)).catch(() => {});
-    tick(); const id = setInterval(tick, 4000);
-    return () => { live = false; clearInterval(id); };
+    tick(); const id = setInterval(tick, LIVE ? 15000 : 4000); const off = onTripChange(sel, tick);
+    return () => { live = false; clearInterval(id); off(); };
   }, [authed, sel]);
 
   // Map: Amazon Location Maps (Standard style) with the route coloured by fog category.

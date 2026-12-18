@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { positionKm, type Lang, type Segment } from '@kohra/core';
+import { LIVE, onTripChange } from '../live';
 import { api, HttpError, store } from '../api';
 import { LANGS, MACHINE, t } from '../i18n';
 import { announce, keepScreenOn, unlockAudio } from '../audio';
@@ -17,13 +18,13 @@ export default function Drive() {
   const heard = useRef<string>(store.get(`kohra.heard.${tripId}`) ?? '');
   const q = `?t=${encodeURIComponent(token)}`;
 
-  // Poll the trip every 5 s (spec §4.7).
+  // Refetch on every AppSync Events ping; poll as the safety net (spec §4.7).
   useEffect(() => {
     let live = true;
     const tick = () => api<TripResp>(`/trips/${tripId}${q}`).then(d => { if (live) { setData(d); setErr(null); } })
       .catch(e => live && setErr(e instanceof HttpError && e.status === 403 ? 'invalid' : 'offline'));
-    tick(); const id = setInterval(tick, 5000);
-    return () => { live = false; clearInterval(id); };
+    tick(); const id = setInterval(tick, LIVE ? 15000 : 5000); const off = onTripChange(tripId, tick);
+    return () => { live = false; clearInterval(id); off(); };
   }, [tripId, q]);
 
   // Speak every new driver alert once it arrives (after the first tap unlocked audio).

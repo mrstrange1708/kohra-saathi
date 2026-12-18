@@ -11,6 +11,8 @@ import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as appsync from 'aws-cdk-lib/aws-appsync';
+import { DynamoEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as bedrock from 'aws-cdk-lib/aws-bedrock';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as events from 'aws-cdk-lib/aws-events';
@@ -38,6 +40,7 @@ export class KohraStack extends Stack {
       sortKey: { name: 'sk', type: ddb.AttributeType.STRING },
       billingMode: ddb.BillingMode.PAY_PER_REQUEST,
       timeToLiveAttribute: 'ttl',
+      stream: ddb.StreamViewType.KEYS_ONLY,
       removalPolicy: RemovalPolicy.DESTROY,
     });
     this.table.addGlobalSecondaryIndex({
@@ -104,10 +107,29 @@ export class KohraStack extends Stack {
       userPoolClientName: 'kohra-owner-web', generateSecret: false, preventUserExistenceErrors: true, enableTokenRevocation: true,
       idTokenValidity: Duration.hours(1), accessTokenValidity: Duration.hours(1), refreshTokenValidity: Duration.days(1),
       oAuth: { flows: { authorizationCodeGrant: true }, scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
-        callbackUrls: [`${webUrl}/owner`, 'http://localhost:5173/owner'], logoutUrls: [`${webUrl}/owner`, 'http://localhost:5173/owner'] },
+        callbackUrls: [`${webUrl}/owner`], logoutUrls: [`${webUrl}/owner`] },
     });
     api.addEnvironment('USER_POOL_ID', pool.userPoolId);
     api.addEnvironment('USER_POOL_CLIENT', ownerClient.userPoolClientId);
+    // ---- Realtime: table stream -> Realtime Lambda -> AppSync Events channel /trips/{id}; browsers subscribe with a read-only key ----
+    const events$ = new appsync.EventApi(this, 'Events', {
+      apiName: 'kohra-events',
+      authorizationConfig: {
+        authProviders: [{ authorizationType: appsync.AppSyncAuthorizationType.API_KEY }, { authorizationType: appsync.AppSyncAuthorizationType.IAM }],
+        connectionAuthModeTypes: [appsync.AppSyncAuthorizationType.API_KEY],
+        defaultSubscribeAuthModeTypes: [appsync.AppSyncAuthorizationType.API_KEY],
+        defaultPublishAuthModeTypes: [appsync.AppSyncAuthorizationType.IAM],
+      },
+    });
+    events$.addChannelNamespace('trips');
+    const realtime = this.fn('Realtime', 'realtime.ts');
+    realtime.addEnvironment('EVENTS_HTTP_HOST', events$.httpDns);
+    events$.grantPublish(realtime);
+    realtime.addEventSource(new DynamoEventSource(this.table, { startingPosition: lambda.StartingPosition.LATEST, batchSize: 100,
+      maxBatchingWindow: Duration.seconds(1), retryAttempts: 1, filters: [lambda.FilterCriteria.filter({ dynamodb: { Keys: { pk: { S: lambda.FilterRule.beginsWith('TRIP#') } } } })] }));
+    new CfnOutput(this, 'EventsRealtime', { value: events$.realtimeDns });
+    new CfnOutput(this, 'EventsHttp', { value: events$.httpDns });
+    new CfnOutput(this, 'EventsKey', { value: events$.apiKeys['Default'].attrApiKey });
     new CfnOutput(this, 'UserPoolId', { value: pool.userPoolId });
     new CfnOutput(this, 'UserPoolClient', { value: ownerClient.userPoolClientId });
     new CfnOutput(this, 'AuthDomain', { value: authDomain.baseUrl() });
