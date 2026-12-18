@@ -133,3 +133,11 @@ test('POST /trips/{id}/stopped: refused while moving, accepted once the truck is
   expect(d.sfn.success).toHaveBeenCalledWith('tok-stop', expect.objectContaining({ how: 'button' }));
   expect(d.items.get(`TRIP#${id}|INC#i1`).state).toBe('STOPPED');
 });
+
+test('POST /trips mode=replay uses the recorded night route (no from/to needed)', async () => {
+  const d = fake({ nightRoute: async () => ({ line: [[77.2, 28.6], [77.2, 29.05]], minutes: 60, from: { lat: 28.6, lon: 77.2, label: 'Delhi' }, to: { lat: 29.05, lon: 77.2, label: 'X' } }) });
+  const r = await route(req('POST', '/trips', { driverName: 'S', lang: 'hi', mode: 'replay' }, { 'x-owner-key': 'owner-secret' }), d);
+  expect(r.statusCode).toBe(201);
+  const b = JSON.parse(r.body!);
+  expect(d.items.get(`TRIP#${b.tripId}|META`)).toMatchObject({ mode: 'replay', from: { label: 'Delhi' } });
+});

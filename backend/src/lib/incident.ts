@@ -106,6 +106,11 @@ export async function steps(i: StepInput, d: IncidentDeps): Promise<any> {
       await d.notify({ tripId: i.tripId, to: 'owner', key: 'resumed', vars: { driver: trip.driverName, vis } });
       return {};
     }
+    case 'abort': // a workflow error must never leave fog alerts switched off for this trip
+      if (i.incidentId) await event(d, i, { event: 'CLOSED', reason: 'workflow error' }, { state: 'CLOSED', ownerToken: null, stopToken: null });
+      await d.update(`TRIP#${i.tripId}`, 'META', { activeIncidentId: null, ...(i.incidentId ? { lastIncidentId: i.incidentId } : {}) });
+      if (i.incidentId) await d.geofence.remove(i.incidentId).catch(() => {});
+      return {};
     case 'close':
       await event(d, i, { event: 'CLOSED' }, { state: 'CLOSED', ownerToken: null, stopToken: null });
       await d.update(`TRIP#${i.tripId}`, 'META', { activeIncidentId: null, lastIncidentId: i.incidentId, headsUpSegs: [] });

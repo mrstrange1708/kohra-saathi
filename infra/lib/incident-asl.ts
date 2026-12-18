@@ -4,10 +4,12 @@ const RETRY = [{ ErrorEquals: ['Lambda.ServiceException', 'Lambda.TooManyRequest
 const ctx = { 'tripId.$': '$.tripId', 'hazard.$': '$.hazard', 'driverKm.$': '$.driverKm', 'nowIso.$': '$.nowIso', 'incidentId.$': '$.inc.incidentId' };
 
 export function incidentDefinition(stepsArn: string) {
-  const call = (step: string, next: string | null, extra: Record<string, unknown> = {}) => ({
+  // Any unrecoverable error -> abort step, so a broken run never leaves fog alerts off for the trip.
+  const CATCH = [{ ErrorEquals: ['States.ALL'], ResultPath: '$.error', Next: 'AbortIncident' }];
+  const call = (step: string, next: string | null, extra: Record<string, unknown> = {}, top = true) => ({
     Type: 'Task', Resource: 'arn:aws:states:::lambda:invoke',
     Parameters: { FunctionName: stepsArn, Payload: { step, ...ctx, ...extra } },
-    ResultPath: null, Retry: RETRY, ...(next ? { Next: next } : { End: true }),
+    ResultPath: null, Retry: RETRY, ...(top ? { Catch: CATCH } : {}), ...(next ? { Next: next } : { End: true }),
   });
   const wait = (step: string, timeoutPath: string, next: string | null, onTimeout: string) => ({
     Type: 'Task', Resource: 'arn:aws:states:::lambda:invoke.waitForTaskToken',
@@ -22,20 +24,21 @@ export function incidentDefinition(stepsArn: string) {
     States: {
       CreateIncident: { Type: 'Task', Resource: 'arn:aws:states:::lambda:invoke',
         Parameters: { FunctionName: stepsArn, Payload: { step: 'create', 'tripId.$': '$.tripId', 'hazard.$': '$.hazard', 'driverKm.$': '$.driverKm', 'nowIso.$': '$.nowIso' } },
-        ResultSelector: { 'incidentId.$': '$.Payload.incidentId', 'hazardKm.$': '$.Payload.hazardKm' }, ResultPath: '$.inc', Retry: RETRY, Next: 'FindSafeStop' },
+        ResultSelector: { 'incidentId.$': '$.Payload.incidentId', 'hazardKm.$': '$.Payload.hazardKm' }, ResultPath: '$.inc', Retry: RETRY,
+        Catch: [{ ErrorEquals: ['States.ALL'], ResultPath: '$.error', Next: 'AbortBeforeCreate' }], Next: 'FindSafeStop' },
       FindSafeStop: call('findStop', 'TellDriverToStop'),
       TellDriverToStop: call('alertDriver', 'OwnerAndStop'),
       OwnerAndStop: {
-        Type: 'Parallel', ResultPath: null, Next: 'RecoveryWait',
+        Type: 'Parallel', ResultPath: null, Next: 'RecoveryWait', Catch: CATCH,
         Branches: [
           { StartAt: 'AskOwnerPermission', States: {
             AskOwnerPermission: wait('askOwner', '$.timers.ownerTimeoutSec', 'TellDriverOwnerSaysStop', 'OwnerSilent'),
-            TellDriverOwnerSaysStop: call('ownerApproved', null),
-            OwnerSilent: call('ownerSilent', null),
+            TellDriverOwnerSaysStop: call('ownerApproved', null, {}, false),
+            OwnerSilent: call('ownerSilent', null, {}, false),
           } },
           { StartAt: 'WaitForTruckToStop', States: {
             WaitForTruckToStop: wait('saveStopToken', '$.timers.stopTimeoutSec', null, 'EscalateNotStopped'),
-            EscalateNotStopped: call('escalate', 'WaitForTruckToStopAgain'),
+            EscalateNotStopped: call('escalate', 'WaitForTruckToStopAgain', {}, false),
             WaitForTruckToStopAgain: wait('saveStopToken', '$.timers.stopTimeoutSec', null, 'GaveUpWaitingForStop'),
             GaveUpWaitingForStop: { Type: 'Pass', End: true },
           } },
@@ -44,10 +47,15 @@ export function incidentDefinition(stepsArn: string) {
       RecoveryWait: { Type: 'Wait', SecondsPath: '$.timers.recoveryWaitSec', Next: 'CheckRecovery' },
       CheckRecovery: { Type: 'Task', Resource: 'arn:aws:states:::lambda:invoke',
         Parameters: { FunctionName: stepsArn, Payload: { step: 'checkRecovery', ...ctx } },
-        ResultSelector: { 'recovered.$': '$.Payload.recovered', 'vis.$': '$.Payload.vis' }, ResultPath: '$.recovery', Retry: RETRY, Next: 'FogLifted?' },
+        ResultSelector: { 'recovered.$': '$.Payload.recovered', 'vis.$': '$.Payload.vis' }, ResultPath: '$.recovery', Retry: RETRY, Catch: CATCH, Next: 'FogLifted?' },
       'FogLifted?': { Type: 'Choice', Choices: [{ Variable: '$.recovery.recovered', BooleanEquals: true, Next: 'TellDriverSafeToGo' }], Default: 'RecoveryWait' },
       TellDriverSafeToGo: call('resume', 'CloseIncident', { 'recovery.$': '$.recovery' }),
       CloseIncident: call('close', null),
+      AbortIncident: { ...call('abort', 'Failed', {}, false) },
+      AbortBeforeCreate: { Type: 'Task', Resource: 'arn:aws:states:::lambda:invoke',
+        Parameters: { FunctionName: stepsArn, Payload: { step: 'abort', 'tripId.$': '$.tripId', 'hazard.$': '$.hazard', 'driverKm.$': '$.driverKm', 'nowIso.$': '$.nowIso' } },
+        ResultPath: null, Retry: RETRY, Next: 'Failed' },
+      Failed: { Type: 'Fail', Error: 'IncidentFailed', Cause: 'See $.error; trip was released so future fog still alerts' },
     },
   };
 }

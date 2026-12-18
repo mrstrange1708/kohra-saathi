@@ -76,7 +76,6 @@ export class KohraStack extends Stack {
     ownerKey.grantRead(api);
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-routes:CalculateRoutes'], resources: [`arn:aws:geo-routes:${this.region}::provider/default`] }));
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:BatchUpdateDevicePosition'], resources: [tracker.attrArn] }));
-    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['states:SendTaskSuccess', 'states:SendTaskFailure'], resources: ['*'] }));
 
     const fogScan = this.fn('FogScan', 'fogScan.ts', { timeout: Duration.seconds(60) });
     this.table.grantReadWriteData(fogScan);
@@ -109,7 +108,6 @@ export class KohraStack extends Stack {
       this.table.grantReadWriteData(f);
       f.addEnvironment('NOTIFY_FN', notify.functionName);
       notify.grantInvoke(f);
-      f.addToRolePolicy(new iam.PolicyStatement({ actions: ['states:SendTaskSuccess'], resources: ['*'] }));
     }
     steps.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-places:SearchNearby'], resources: [`arn:aws:geo-places:${this.region}::provider/default`] }));
     steps.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:PutGeofence', 'geo:BatchDeleteGeofence'], resources: [fences.attrArn] }));
@@ -131,8 +129,24 @@ export class KohraStack extends Stack {
       machine.grantStartExecution(f);
       notify.grantInvoke(f);
     }
-    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-places:SearchNearby'], resources: [`arn:aws:geo-places:${this.region}::provider/default`] }));
-    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:PutGeofence', 'geo:BatchDeleteGeofence'], resources: [fences.attrArn] }));
+    // ---- Replay: drive a recorded fog night through the real tracker/geofence/Step Functions path ----
+    const replay = this.fn('Replay', 'replay.ts', { timeout: Duration.minutes(15) });
+    this.table.grantReadWriteData(replay);
+    replay.addEnvironment('STATE_MACHINE_ARN', machine.stateMachineArn);
+    replay.addEnvironment('NOTIFY_FN', notify.functionName);
+    machine.grantStartExecution(replay);
+    notify.grantInvoke(replay);
+    replay.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:BatchUpdateDevicePosition'], resources: [tracker.attrArn] }));
+    replay.addToRolePolicy(new iam.PolicyStatement({ actions: ['lambda:InvokeFunction'], resources: [`arn:aws:lambda:${this.region}:${this.account}:function:KohraSaathi-Replay*`] }));
+    api.addEnvironment('REPLAY_FN', replay.functionName);
+    replay.grantInvoke(api);
+
+    // Task-token responses are scoped to this one state machine. Built from its fixed name to avoid a
+    // circular reference (the machine already references the steps Lambda).
+    const machineArn = `arn:aws:states:${this.region}:${this.account}:stateMachine:kohra-fog-incident`;
+    for (const f of [api, steps, geoEvent, replay])
+      f.addToRolePolicy(new iam.PolicyStatement({ actions: ['states:SendTaskSuccess', 'states:SendTaskFailure', 'states:SendTaskHeartbeat'], resources: [machineArn] }));
+
     new CfnOutput(this, 'StateMachineArn', { value: machine.stateMachineArn });
 
     new CfnOutput(this, 'NotifyFn', { value: notify.functionName });

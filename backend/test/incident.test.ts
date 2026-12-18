@@ -106,3 +106,13 @@ test('pickStop prefers a truck-friendly stop (dhaba / fuel) over a nearer generi
   expect(pickStop(segs, 0, 30, [pizza, fuel])!.name).toBe('Indian Oil');
   expect(pickStop(segs, 0, 30, [pizza])!.name).toBe('Roms Pizza');                   // still better than nothing
 });
+
+test('abort after a workflow error clears the active incident so future fog still alerts', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await steps({ step: 'abort', ...base, incidentId } as any, d);
+  expect(d.items.get('TRIP#t1|META').activeIncidentId).toBeNull();
+  expect(d.items.get(`TRIP#t1|INC#${incidentId}`)).toMatchObject({ state: 'CLOSED' });
+  await steps({ step: 'abort', ...base } as any, d); // create itself failed: no incidentId -> still clears
+  expect(d.items.get('TRIP#t1|META').activeIncidentId).toBeNull();
+});

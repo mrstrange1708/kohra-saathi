@@ -15,6 +15,8 @@ export interface ApiDeps {
   now: () => Date;
   webUrl: string;
   calcRoute: (from: LatLon, to: LatLon) => Promise<{ line: [number, number][]; minutes: number }>;
+  /** Replay trips drive the recorded night's own route. */
+  nightRoute?: () => Promise<{ line: [number, number][]; minutes: number; from: LatLon; to: LatLon }>;
   db: {
     putItem: (it: Record<string, unknown>) => Promise<unknown>;
     getItem: (pk: string, sk: string) => Promise<any>;
@@ -65,11 +67,13 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     if (m === 'GET') return json(200, (await d.db.listActiveTrips()).map(publicTrip));
     if (m !== 'POST') return json(405, { error: 'method not allowed' });
     const b = body();
+    const mode = b.mode === 'replay' && d.nightRoute ? 'replay' : 'live';
+    const night = mode === 'replay' ? await d.nightRoute!() : undefined;
+    if (night) { b.from = night.from; b.to = night.to; }
     if (!b.from || !b.to || !b.driverName || !b.lang) return json(400, { error: 'from, to, driverName, lang required' });
-    const { line, minutes } = await d.calcRoute(b.from, b.to);
+    const { line, minutes } = night ?? await d.calcRoute(b.from, b.to);
     const segs = segmentRoute(line, minutes);
     const tripId = randomUUID().slice(0, 8), token = randomBytes(24).toString('base64url');
-    const mode = b.mode === 'replay' ? 'replay' : 'live';
     await d.db.putItem({ pk: `TRIP#${tripId}`, sk: 'ROUTE', line, minutes, segs });
     await d.db.putItem({ pk: `TRIP#${tripId}`, sk: 'META', gsi1pk: 'TRIP#ACTIVE', gsi1sk: d.now().toISOString(), tripId, status: 'ACTIVE', mode,
       driverName: b.driverName, ownerName: b.ownerName ?? 'Malik', lang: b.lang, from: b.from, to: b.to, departAt: b.departAt ?? d.now().toISOString(),
@@ -179,6 +183,8 @@ async function realDeps(): Promise<ApiDeps> {
       putPosition: (id, p) => db.putItem({ pk: `TRIP#${id}`, sk: `POS#${p.at}`, ...p, ttl: Math.floor(Date.now() / 1000) + 3 * 86400 }) },
     tracker: { update: (id, p) => loc.send(new BatchUpdateDevicePositionCommand({ TrackerName: process.env.TRACKER!, Updates: [{ DeviceId: id, Position: [p.lon, p.lat], SampleTime: new Date(p.at) }] })) },
     sfn: { success: (token, output) => sfn.send(new SendTaskSuccessCommand({ taskToken: token, output: JSON.stringify(output) })) },
+    nightRoute: async () => { const { NIGHT } = await import('../lib/night.js'); const n = NIGHT as any; return { line: n.route, minutes: n.routeMinutes, from: n.from, to: n.to }; },
+    onReplay: async tripId => (await import('./replay.js')).startReplay(tripId),
     onApprove: async (tripId, incidentId) => {
       const [{ approve }, { realIncidentDeps }] = await Promise.all([import('../lib/incident.js'), import('../lib/incidentDeps.js')]);
       return approve(tripId, incidentId, await realIncidentDeps());
