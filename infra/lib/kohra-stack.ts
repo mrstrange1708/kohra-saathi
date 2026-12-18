@@ -9,6 +9,8 @@ import * as location from 'aws-cdk-lib/aws-location';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as targets from 'aws-cdk-lib/aws-scheduler-targets';
 import { fileURLToPath } from 'node:url';
 
 const backend = (f: string) => fileURLToPath(new URL(`../../backend/src/handlers/${f}`, import.meta.url));
@@ -64,6 +66,13 @@ export class KohraStack extends Stack {
     const api = this.fn('Api', 'api.ts');
     this.table.grantReadWriteData(api);
     ownerKey.grantRead(api);
+
+    const fogScan = this.fn('FogScan', 'fogScan.ts', { timeout: Duration.seconds(60) });
+    this.table.grantReadWriteData(fogScan);
+    new scheduler.Schedule(this, 'FogScanEvery10Min', {
+      scheduleName: 'kohra-fog-scan', description: 'Fog scan for live trips and the corridor recorder',
+      schedule: scheduler.ScheduleExpression.rate(Duration.minutes(10)), target: new targets.LambdaInvoke(fogScan, { input: scheduler.ScheduleTargetInput.fromObject({}) }),
+    });
 
     const http = new apigw.HttpApi(this, 'Http', {
       apiName: 'kohra-api',
