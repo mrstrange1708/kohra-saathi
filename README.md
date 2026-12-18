@@ -20,5 +20,3 @@ Amazon Location Service · AWS Step Functions · Amazon EventBridge · AWS Lambd
 ## Data credits
 Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0) · METAR via [aviationweather.gov](https://aviationweather.gov/) · historical METAR via [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) · fog warnings via [IMD](https://mausam.imd.gov.in/).
 
-## AI tools used
-Claude Code (Anthropic) for research, design and coding assistance.
