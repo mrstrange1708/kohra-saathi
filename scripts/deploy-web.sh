@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Build the PWA and publish it to Amplify Hosting (manual deploy, no Git connection needed).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=.local/outputs.json
+APP=$(python3 -c "import json;print(json.load(open('$OUT'))['KohraSaathi']['AmplifyAppId'])")
+API=$(python3 -c "import json;print(json.load(open('$OUT'))['KohraSaathi']['ApiUrl'])")
+VITE_API_URL="$API" pnpm -C web build >/dev/null
+rm -f .local/web.zip && (cd web/dist && zip -qr ../../.local/web.zip .)
+read -r JOB URL < <(aws amplify create-deployment --profile kohra --app-id "$APP" --branch-name main --query '[jobId,zipUploadUrl]' --output text)
+curl -sf -XPUT -H 'Content-Type: application/zip' --data-binary @.local/web.zip "$URL" >/dev/null
+aws amplify start-deployment --profile kohra --app-id "$APP" --branch-name main --job-id "$JOB" --query 'jobSummary.status' --output text
+until s=$(aws amplify get-job --profile kohra --app-id "$APP" --branch-name main --job-id "$JOB" --query 'job.summary.status' --output text) && [[ "$s" =~ SUCCEED|FAILED|CANCELLED ]]; do sleep 3; done
+echo "deploy $s -> $(python3 -c "import json;print(json.load(open('$OUT'))['KohraSaathi']['WebUrl'])")"

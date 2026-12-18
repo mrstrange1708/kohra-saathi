@@ -1,0 +1,108 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { positionKm, type Lang, type Segment } from '@kohra/core';
+import { api, HttpError, store } from '../api';
+import { LANGS, MACHINE, t } from '../i18n';
+import { announce, keepScreenOn, unlockAudio } from '../audio';
+import { driverView } from '../view';
+
+type TripResp = { trip: any; segments: Segment[]; incident?: any; alerts: any[]; position?: any };
+
+export default function Drive() {
+  const { tripId = '', token = '' } = useParams();
+  const [lang, setLang] = useState<Lang | null>(() => (store.get('kohra.lang') as Lang) || null);
+  const [started, setStarted] = useState(false);
+  const [data, setData] = useState<TripResp>();
+  const [err, setErr] = useState<'invalid' | 'offline' | null>(null);
+  const heard = useRef<string>(store.get(`kohra.heard.${tripId}`) ?? '');
+  const q = `?t=${encodeURIComponent(token)}`;
+
+  // Poll the trip every 5 s (spec §4.7).
+  useEffect(() => {
+    let live = true;
+    const tick = () => api<TripResp>(`/trips/${tripId}${q}`).then(d => { if (live) { setData(d); setErr(null); } })
+      .catch(e => live && setErr(e instanceof HttpError && e.status === 403 ? 'invalid' : 'offline'));
+    tick(); const id = setInterval(tick, 5000);
+    return () => { live = false; clearInterval(id); };
+  }, [tripId, q]);
+
+  // Speak every new driver alert once it arrives (after the first tap unlocked audio).
+  useEffect(() => {
+    if (!started || !lang || !data) return;
+    const fresh = data.alerts.filter(a => a.to === 'driver' && a.at > heard.current).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+    if (!fresh) return;
+    heard.current = fresh.at; store.set(`kohra.heard.${tripId}`, fresh.at);
+    announce(fresh, LANGS.find(l => l.code === lang)!.bcp47);
+  }, [data, started, lang, tripId]);
+
+  // Live trips send GPS every 15 s; replay trips are driven by the server.
+  useEffect(() => {
+    if (!started || !data || data.trip.mode !== 'live' || !('geolocation' in navigator)) return;
+    let last = 0;
+    const id = navigator.geolocation.watchPosition(p => {
+      if (Date.now() - last < 15_000) return; last = Date.now();
+      const speedKmh = p.coords.speed != null && p.coords.speed >= 0 ? p.coords.speed * 3.6 : 0;
+      api(`/trips/${tripId}/position${q}`, { method: 'POST', body: JSON.stringify({ lat: p.coords.latitude, lon: p.coords.longitude, speedKmh: Math.min(200, speedKmh) }) }).catch(() => {});
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
+    return () => navigator.geolocation.clearWatch(id);
+  }, [started, data?.trip.mode, tripId, q]);
+
+  const km = data ? (data.trip.mode === 'replay' ? data.trip.replayKm ?? 0 : data.position ? positionKm(data.segments, data.position) : 0) : 0;
+  const view = useMemo(() => (data ? driverView({ segments: data.segments, km, incident: data.incident }) : undefined), [data, km]);
+  const speed = data?.position?.speedKmh ?? 0;
+
+  if (!lang) return (
+    <main className="drive pick">
+      <h1>{t('hi', 'pickLang')} · {t('pa', 'pickLang')}</h1>
+      <div className="langs">{LANGS.map(l => <button key={l.code} lang={l.code} onClick={() => { store.set('kohra.lang', l.code); setLang(l.code); }}>{l.native}</button>)}</div>
+    </main>
+  );
+  if (err === 'invalid') return <main className="drive msg"><p>{t(lang, 'linkInvalid')}</p></main>;
+
+  const latest = data?.alerts.filter(a => a.to === 'driver')[0];
+  const sourceLabel = (s?: string) => (s === 'MEASURED' ? t(lang, 'measured') : t(lang, 'estimate'));
+
+  return (
+    <main className={`drive state-${view?.kind ?? 'CLEAR'} cat-${view?.kind === 'FOG' ? view.category : ''}`} lang={lang} style={{ ['--fog' as string]: view?.fog ?? 0 }}>
+      {!started && (
+        <button className="start" onClick={() => { unlockAudio(); keepScreenOn(); setStarted(true); }}>
+          <strong>{t(lang, 'tapToStart')}</strong><span>{t(lang, 'tapHint')}</span>
+        </button>
+      )}
+      <div className="fogLayers" aria-hidden><i /><i /><i /></div>
+      {view?.kind === 'STOP' && <div className="tape" aria-hidden />}
+
+      <section className="status" aria-live="assertive">
+        {view?.kind === 'CLEAR' && <h1>{t(lang, 'clear')}</h1>}
+        {view?.kind === 'FOG' && <>
+          <h1>{t(lang, ({ SHALLOW: 'shallow', MODERATE: 'moderate', DENSE: 'dense', VERY_DENSE: 'veryDense', UNKNOWN: 'unknown', CLEAR: 'clear' } as const)[view.category])}</h1>
+          <p className="where">{view.kmAhead > 0 ? t(lang, 'kmAhead', { km: view.kmAhead }) : t(lang, 'here')}</p>
+          {view.visM !== undefined && <p className="vis">{t(lang, 'visibility', { vis: Math.round(view.visM) })} <em>{sourceLabel(view.source)}</em></p>}
+        </>}
+        {view?.kind === 'STOP' && <>
+          <h1>{t(lang, 'stopNow')}</h1>
+          {view.stopName ? <p className="where">{view.stopName} · {t(lang, 'kmAhead', { km: view.stopKm ?? 0 })}</p> : <p className="where">{t(lang, 'pullOver')}</p>}
+        </>}
+        {view?.kind === 'WAITING' && <><h1>{t(lang, 'waiting')}</h1>{view.ownerApproved && <p className="where">{t(lang, 'ownerOk')}</p>}</>}
+        {view?.kind === 'GO' && <h1>{t(lang, 'goNow')}</h1>}
+      </section>
+
+      <section className="limit">
+        {view?.kind === 'FOG' && view.limitKmh && <><b>{view.limitKmh}</b><span>{t(lang, 'kmh')}</span></>}
+        {view?.kind === 'FOG' && !view.limitKmh && <span className="lights">{t(lang, 'fogLights')}</span>}
+        {view?.kind === 'GO' && <><b>40</b><span>{t(lang, 'kmh')}</span></>}
+      </section>
+
+      {latest && <p className="said">{latest.text}{latest.machineTranslated && <small> · {t(lang, 'machine')}</small>}</p>}
+
+      {view?.kind === 'STOP' && speed < 3 && data?.position && data.trip.mode === 'live' && (
+        <button className="stopped" onClick={() => api(`/trips/${tripId}/stopped${q}`, { method: 'POST' }).catch(() => {})}>{t(lang, 'stoppedBtn')}</button>
+      )}
+      <footer>
+        {data?.trip.mode === 'replay' && <span>{t(lang, 'replay')} · {data.trip.simNow ? new Date(data.trip.simNow).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : ''}</span>}
+        {err === 'offline' && <span>{t(lang, 'offline')}</span>}
+        <button className="lang" onClick={() => { store.set('kohra.lang', ''); setLang(null); }}>{LANGS.find(l => l.code === lang)?.native}</button>
+      </footer>
+    </main>
+  );
+}

@@ -44,7 +44,9 @@ export async function handler(e: { tripId: string; runId: string }) {
     if (!trip || trip.replayRun !== e.runId || trip.status !== 'ACTIVE') return { stopped: 'superseded or ended' };
     const realNow = new Date(), simNow = tripNow(trip, realNow);
     const inc = trip.activeIncidentId ? await db.getItem(`TRIP#${e.tripId}`, `INC#${trip.activeIncidentId}`) : undefined;
-    const move = stepTruck({ km: trip.replayKm, routeKm: trip.routeKm, cruiseKmh: trip.routeKm / (trip.routeMinutes / 60), simSec: REPLAY_TICK_SEC * trip.speed,
+    const parkedNow = inc && ['STOPPED', 'RECOVERED'].includes(inc.state);
+    // Fast-forward only ever skips parked time: once moving, a tick is normal speed even before the clock is rebased.
+    const move = stepTruck({ km: trip.replayKm, routeKm: trip.routeKm, cruiseKmh: trip.routeKm / (trip.routeMinutes / 60), simSec: REPLAY_TICK_SEC * (parkedNow ? trip.speed : REPLAY_SPEED),
       incident: inc ? { state: inc.state, stopKm: inc.stop?.km, stopKind: inc.stop?.kind } : trip.activeIncidentId ? { state: 'ALERTED', stopKind: 'PENDING' } : undefined });
     // On arrival put the truck exactly at the stop so the real Amazon Location geofence fires.
     const p = move.arrived && inc?.stop?.lat ? { lat: inc.stop.lat, lon: inc.stop.lon } : pointAt(segs, move.km);
@@ -60,8 +62,7 @@ export async function handler(e: { tripId: string; runId: string }) {
       await sfn.send(new SendTaskSuccessCommand({ taskToken: inc.stopToken, output: JSON.stringify({ how: 'speed' }) }));
     }
     // Fast-forward the night while parked waiting for the fog to lift; normal speed otherwise.
-    const parked = inc && ['STOPPED', 'RECOVERED'].includes(inc.state);
-    const want = parked ? REPLAY_FAST_FORWARD : REPLAY_SPEED;
+    const want = parkedNow ? REPLAY_FAST_FORWARD : REPLAY_SPEED;
     const set: Record<string, unknown> = { replayKm: move.km, replaySpeedKmh: move.speedKmh, simNow: simNow.toISOString() };
     if (trip.speed !== want) Object.assign(set, { speed: want, replayStart: simNow.toISOString(), replayStartedAt: at });
     if (move.done) set.status = 'DONE';
