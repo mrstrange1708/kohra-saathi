@@ -176,3 +176,10 @@ test('POST stopped with how=voice is recorded as a voice acknowledgement', async
   expect(d.items.get(`TRIP#${id}|INC#i1`)).toMatchObject({ stoppedHow: 'voice' });
   expect(d.sfn.success).toHaveBeenCalledWith('tok-stop', expect.objectContaining({ how: 'voice' }));
 });
+
+test('GET /trips/{id} gives authorized viewers the realtime channel, derived from the token hash', async () => {
+  const { d, id, token } = await created();
+  const b = JSON.parse((await route(req('GET', `/trips/${id}`, undefined, {}, { t: token }), d)).body!);
+  expect(b.channel).toMatch(/^[a-f0-9]{32}$/);
+  expect(b.channel).not.toContain(id);
+});

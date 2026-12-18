@@ -18,12 +18,13 @@ const EVENT_TEXT: Record<string, string> = {
 };
 const CAT_TEXT: Record<string, string> = { CLEAR: 'Clear', SHALLOW: 'Shallow fog', MODERATE: 'Moderate fog', DENSE: 'Dense fog', VERY_DENSE: 'Very dense fog', UNKNOWN: 'No data' };
 
-type Trip = { trip: any; segments: Segment[]; line?: [number, number][]; incident?: any; alerts: any[]; position?: any };
+type Trip = { trip: any; channel?: string; segments: Segment[]; line?: [number, number][]; incident?: any; alerts: any[]; position?: any };
 
 export default function Owner() {
   const [key, setKey] = useState(() => store.get('kohra.ownerKey') ?? '');
   const [token, setToken] = useState(() => idToken());
   const authed = !!(token || key);
+  const refresh = useRef<() => void>(() => {});
   const [keyDraft, setKeyDraft] = useState('');
   const [trips, setTrips] = useState<any[]>([]);
   const [sel, setSel] = useState<string | null>(() => store.get('kohra.trip'));
@@ -42,9 +43,10 @@ export default function Owner() {
     if (!authed || !sel) return;
     let live = true;
     const tick = () => call<Trip>(`/trips/${sel}`).then(d => live && setData(d)).catch(() => {});
-    tick(); const id = setInterval(tick, LIVE ? 15000 : 4000); const off = onTripChange(sel, tick);
-    return () => { live = false; clearInterval(id); off(); };
+    tick(); refresh.current = tick; const id = setInterval(tick, LIVE ? 15000 : 4000);
+    return () => { live = false; clearInterval(id); };
   }, [authed, sel]);
+  useEffect(() => (data?.channel ? onTripChange(data.channel, () => refresh.current()) : undefined), [data?.channel]);
 
   // Map: Amazon Location Maps (Standard style) with the route coloured by fog category.
   useEffect(() => {

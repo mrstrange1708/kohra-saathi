@@ -1,4 +1,5 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
+import { rtChannel } from '../lib/channel.js';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { segmentRoute, type Segment } from '@kohra/core';
 
@@ -104,7 +105,7 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
       const segments = (routeItem?.segs ?? []).map((s: Segment) => ({ ...s, fused: latest.find(x => x.idx === s.idx)?.fused }));
       const incident = trip.activeIncidentId ? await d.db.getItem(pk, `INC#${trip.activeIncidentId}`) : trip.lastIncidentId ? await d.db.getItem(pk, `INC#${trip.lastIncidentId}`) : undefined;
       const { stopToken, ownerToken, ...inc } = incident ?? {};
-      return json(200, { trip: publicTrip(trip), segments, line: owner ? routeItem?.line : undefined, incident: incident ? inc : undefined, alerts: alerts.map(({ pk, sk, ttl, ...a }: any) => a), position: pos[0] && (({ pk, sk, ttl, ...q }: any) => q)(pos[0]) });
+      return json(200, { trip: publicTrip(trip), channel: rtChannel(trip.tokenHash), segments, line: owner ? routeItem?.line : undefined, incident: incident ? inc : undefined, alerts: alerts.map(({ pk, sk, ttl, ...a }: any) => a), position: pos[0] && (({ pk, sk, ttl, ...q }: any) => q)(pos[0]) });
     }
 
     if (m === 'POST' && p[2] === 'position') {

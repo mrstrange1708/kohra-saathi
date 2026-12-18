@@ -9,7 +9,7 @@ export const LIVE = !!(HTTP && RT && KEY);
 export const authProtocol = (host: string, key: string) =>
   'header-' + btoa(JSON.stringify({ host, 'x-api-key': key })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-export function onTripChange(tripId: string, onChange: () => void): () => void {
+export function onTripChange(channel: string, onChange: () => void): () => void {
   if (!HTTP || !RT || !KEY || typeof WebSocket === 'undefined') return () => {};
   let ws: WebSocket | undefined, closed = false, retry: number | undefined;
   const connect = () => {
@@ -17,7 +17,7 @@ export function onTripChange(tripId: string, onChange: () => void): () => void {
     ws.onopen = () => ws!.send(JSON.stringify({ type: 'connection_init' }));
     ws.onmessage = m => {
       const msg = JSON.parse(m.data);
-      if (msg.type === 'connection_ack') ws!.send(JSON.stringify({ type: 'subscribe', id: crypto.randomUUID(), channel: `/trips/${tripId}`, authorization: { host: HTTP, 'x-api-key': KEY } }));
+      if (msg.type === 'connection_ack') ws!.send(JSON.stringify({ type: 'subscribe', id: crypto.randomUUID(), channel: `/trips/${channel}`, authorization: { host: HTTP, 'x-api-key': KEY } }));
       else if (msg.type === 'data') onChange();
     };
     ws.onclose = () => { if (!closed) retry = window.setTimeout(connect, 5000); };

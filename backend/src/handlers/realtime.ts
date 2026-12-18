@@ -1,8 +1,10 @@
 /** DynamoDB stream -> AppSync Events: one small "this trip changed" ping per trip, so dashboards refetch at once instead of waiting for the poll. */
+import { rtChannel } from '../lib/channel.js';
+
 type Rec = { dynamodb?: { Keys?: Record<string, { S?: string }> } };
 type Publish = (channel: string, event: unknown) => Promise<unknown>;
 
-export async function fanOut(records: Rec[], publish: Publish) {
+export async function fanOut(records: Rec[], publish: Publish, channelFor: (tripId: string) => Promise<string | undefined>) {
   const byTrip = new Map<string, Set<string>>();
   for (const r of records) {
     const pk = r.dynamodb?.Keys?.pk?.S ?? '', sk = r.dynamodb?.Keys?.sk?.S ?? '';
@@ -10,7 +12,10 @@ export async function fanOut(records: Rec[], publish: Publish) {
     const kinds = byTrip.get(pk.slice(5)) ?? new Set();
     kinds.add(sk.split('#')[0]); byTrip.set(pk.slice(5), kinds);
   }
-  const res = await Promise.allSettled([...byTrip].map(([id, k]) => publish(`/trips/${id}`, { changed: [...k] })));
+  const res = await Promise.allSettled([...byTrip].map(async ([id, k]) => {
+    const ch = await channelFor(id);
+    if (ch) await publish(`/trips/${ch}`, { changed: [...k] });
+  }));
   res.forEach(r => r.status === 'rejected' && console.error(JSON.stringify({ msg: 'publish failed', err: String(r.reason) })));
   return res.filter(r => r.status === 'fulfilled').length;
 }
@@ -30,5 +35,6 @@ async function iamPublish(): Promise<Publish> {
 
 export async function handler(e: { Records: Rec[] }) {
   publish ??= await iamPublish();
-  return { published: await fanOut(e.Records, publish) };
+  const { getItem } = await import('../lib/ddb.js');
+  return { published: await fanOut(e.Records, publish, async id => rtChannel((await getItem(`TRIP#${id}`, 'META'))?.tokenHash)) };
 }

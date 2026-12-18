@@ -11,7 +11,7 @@ import { LANGS, MACHINE, t } from '../i18n';
 import { announce, keepScreenOn, unlockAudio } from '../audio';
 import { driverView } from '../view';
 
-type TripResp = { trip: any; segments: Segment[]; incident?: any; alerts: any[]; position?: any };
+type TripResp = { trip: any; channel?: string; segments: Segment[]; incident?: any; alerts: any[]; position?: any };
 
 export default function Drive() {
   const { tripId = '', token = '' } = useParams();
@@ -22,6 +22,7 @@ export default function Drive() {
   const heard = useRef<string>(store.get(`kohra.heard.${tripId}`) ?? '');
   const q = `?t=${encodeURIComponent(token)}`;
   const [heardText, setHeardText] = useState<string>();
+  const refresh = useRef<() => void>(() => {});
 
   async function sayStopped() {
     setHeardText(t(lang!, 'listening'));
@@ -37,9 +38,10 @@ export default function Drive() {
     let live = true;
     const tick = () => api<TripResp>(`/trips/${tripId}${q}`).then(d => { if (live) { setData(d); setErr(null); } })
       .catch(e => live && setErr(e instanceof HttpError && e.status === 403 ? 'invalid' : 'offline'));
-    tick(); const id = setInterval(tick, LIVE ? 15000 : 5000); const off = onTripChange(tripId, tick);
-    return () => { live = false; clearInterval(id); off(); };
+    tick(); refresh.current = tick; const id = setInterval(tick, LIVE ? 15000 : 5000);
+    return () => { live = false; clearInterval(id); };
   }, [tripId, q]);
+  useEffect(() => (data?.channel ? onTripChange(data.channel, () => refresh.current()) : undefined), [data?.channel]);
 
   // Speak every new driver alert once it arrives (after the first tap unlocked audio).
   useEffect(() => {

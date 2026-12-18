@@ -122,10 +122,17 @@ export class KohraStack extends Stack {
         defaultPublishAuthModeTypes: [appsync.AppSyncAuthorizationType.IAM],
       },
     });
-    events$.addChannelNamespace('trips');
+    // Subscribers must name one exact 32-hex trip channel: no wildcards, no guessing trip ids.
+    events$.addChannelNamespace('trips', { code: appsync.Code.fromInline(`import { util } from '@aws-appsync/utils';
+export function onSubscribe(ctx) {
+  const p = ctx.info.channel.path;
+  const id = p.slice(7);
+  if (p.indexOf('/trips/') !== 0 || id.length !== 32 || id.split('').some(c => '0123456789abcdef'.indexOf(c) < 0)) util.unauthorized();
+}`) });
     const realtime = this.fn('Realtime', 'realtime.ts');
     realtime.addEnvironment('EVENTS_HTTP_HOST', events$.httpDns);
     events$.grantPublish(realtime);
+    this.table.grantReadData(realtime); // trip META -> token hash -> channel name
     realtime.addEventSource(new DynamoEventSource(this.table, { startingPosition: lambda.StartingPosition.LATEST, batchSize: 100,
       maxBatchingWindow: Duration.seconds(1), retryAttempts: 1, filters: [lambda.FilterCriteria.filter({ dynamodb: { Keys: { pk: { S: lambda.FilterRule.beginsWith('TRIP#') } } } })] }));
     new CfnOutput(this, 'EventsRealtime', { value: events$.realtimeDns });
