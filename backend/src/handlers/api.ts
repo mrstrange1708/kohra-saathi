@@ -114,6 +114,19 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
       return json(200, { ok: true });
     }
 
+    if (m === 'POST' && p[2] === 'stopped') {
+      if (!driver) return json(403, { error: 'driver only' });
+      const [last] = await d.db.recentPositions(id, 1);
+      const inc = trip.activeIncidentId ? await d.db.getItem(pk, `INC#${trip.activeIncidentId}`) : undefined;
+      if (!last || last.speedKmh >= STOP_KMH) return json(409, { error: 'truck is still moving' });
+      if (!inc || inc.state !== 'AWAITING_STOP' || !inc.stopToken) return json(409, { error: 'no stop pending' });
+      const now = d.now().toISOString();
+      await d.db.update(pk, `INC#${trip.activeIncidentId}`, { state: 'STOPPED', stopToken: null, stoppedAt: now, stoppedHow: 'button',
+        timeline: [...(inc.timeline ?? []), { at: now, event: 'STOPPED', how: 'button' }] });
+      await d.sfn.success(inc.stopToken, { stoppedAt: now, how: 'button' });
+      return json(200, { ok: true });
+    }
+
     if (m === 'POST' && p[2] === 'replay') {
       if (!owner) return json(401, { error: 'owner key required' });
       if (!d.onReplay) return json(501, { error: 'replay not available' });
@@ -166,6 +179,10 @@ async function realDeps(): Promise<ApiDeps> {
       putPosition: (id, p) => db.putItem({ pk: `TRIP#${id}`, sk: `POS#${p.at}`, ...p, ttl: Math.floor(Date.now() / 1000) + 3 * 86400 }) },
     tracker: { update: (id, p) => loc.send(new BatchUpdateDevicePositionCommand({ TrackerName: process.env.TRACKER!, Updates: [{ DeviceId: id, Position: [p.lon, p.lat], SampleTime: new Date(p.at) }] })) },
     sfn: { success: (token, output) => sfn.send(new SendTaskSuccessCommand({ taskToken: token, output: JSON.stringify(output) })) },
+    onApprove: async (tripId, incidentId) => {
+      const [{ approve }, { realIncidentDeps }] = await Promise.all([import('../lib/incident.js'), import('../lib/incidentDeps.js')]);
+      return approve(tripId, incidentId, await realIncidentDeps());
+    },
     presignAudio: key => getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.ASSETS_BUCKET!, Key: key }), { expiresIn: 300 }),
   };
 }

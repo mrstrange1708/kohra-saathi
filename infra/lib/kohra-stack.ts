@@ -10,6 +10,11 @@ import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as evTargets from 'aws-cdk-lib/aws-events-targets';
+import * as logs from 'aws-cdk-lib/aws-logs';
+import { incidentDefinition } from './incident-asl.js';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as targets from 'aws-cdk-lib/aws-scheduler-targets';
 import { fileURLToPath } from 'node:url';
@@ -96,6 +101,39 @@ export class KohraStack extends Stack {
     notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [`arn:aws:ssm:${this.region}:${this.account}:parameter/kohra/vapid-private`] }));
     notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Decrypt'], resources: ['*'], conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } } }));
     this.notify = notify;
+
+    // ---- Incident loop: Step Functions + geofence EventBridge rule (spec §4.5) ----
+    const steps = this.fn('IncidentSteps', 'incidentSteps.ts');
+    const geoEvent = this.fn('GeoEvent', 'geoEvent.ts');
+    for (const f of [steps, geoEvent]) {
+      this.table.grantReadWriteData(f);
+      f.addEnvironment('NOTIFY_FN', notify.functionName);
+      notify.grantInvoke(f);
+      f.addToRolePolicy(new iam.PolicyStatement({ actions: ['states:SendTaskSuccess'], resources: ['*'] }));
+    }
+    steps.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-places:SearchNearby'], resources: [`arn:aws:geo-places:${this.region}::provider/default`] }));
+    steps.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:PutGeofence', 'geo:BatchDeleteGeofence'], resources: [fences.attrArn] }));
+    const machine = new sfn.StateMachine(this, 'Incident', {
+      stateMachineName: 'kohra-fog-incident',
+      definitionBody: sfn.DefinitionBody.fromString(this.toJsonString(incidentDefinition(steps.functionArn))),
+      tracingEnabled: true,
+      logs: { destination: new logs.LogGroup(this, 'IncidentLogs', { retention: logs.RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }), level: sfn.LogLevel.ERROR },
+    });
+    steps.grantInvoke(machine);
+    new events.Rule(this, 'GeofenceEnter', {
+      ruleName: 'kohra-geofence-enter', description: 'Truck reached the safe stop: resume the Step Functions stop token',
+      eventPattern: { source: ['aws.geo'], detailType: ['Location Geofence Event'], detail: { EventType: ['ENTER'] }, resources: [fences.attrArn] },
+      targets: [new evTargets.LambdaFunction(geoEvent)],
+    });
+    for (const f of [fogScan, api]) {
+      f.addEnvironment('STATE_MACHINE_ARN', machine.stateMachineArn);
+      f.addEnvironment('NOTIFY_FN', notify.functionName);
+      machine.grantStartExecution(f);
+      notify.grantInvoke(f);
+    }
+    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-places:SearchNearby'], resources: [`arn:aws:geo-places:${this.region}::provider/default`] }));
+    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:PutGeofence', 'geo:BatchDeleteGeofence'], resources: [fences.attrArn] }));
+    new CfnOutput(this, 'StateMachineArn', { value: machine.stateMachineArn });
 
     new CfnOutput(this, 'NotifyFn', { value: notify.functionName });
     new CfnOutput(this, 'VapidPublic', { value: vapidPublic });

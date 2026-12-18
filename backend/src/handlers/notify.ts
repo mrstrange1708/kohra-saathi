@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { TEMPLATES, fill, placeholders, type TemplateKey } from '@kohra/core';
 
 export const OWNER_TEXT = {
-  askOwner: '{driver} is {km} km from very dense fog ({vis} m). Allow the stop? Delivery may be ~{hours} h late.',
+  askOwner: '{driver} is {km} km from very dense fog ({vis} m). Allow the stop? Delivery will be late until the fog lifts.',
   ownerSilent: 'No answer from you in time. {driver} was told to stop anyway (safety first).',
   notStopped: '{driver} has not stopped yet. Fog ahead is {vis} m.',
   stopped: '{driver} stopped safely at {stop}.',

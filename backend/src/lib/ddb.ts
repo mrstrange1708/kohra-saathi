@@ -25,8 +25,10 @@ export const listActiveTrips = async () => (await doc.send(new QueryCommand({ Ta
 export const getSegments = async (id: string) => ((await getItem(`TRIP#${id}`, 'ROUTE'))?.segs ?? []) as Segment[];
 export const latestPosition = async (id: string) => (await query(`TRIP#${id}`, 'POS#', 1, true))[0] as { lat: number; lon: number; speedKmh: number; at: string } | undefined;
 export const recentPositions = (id: string, n: number) => query(`TRIP#${id}`, 'POS#', n, true);
+/** Truthy while an incident is starting or running, so two scans can't start two workflows. */
 export const getActiveIncident = async (id: string) => {
-  const t = await getTrip(id); return t?.activeIncidentId ? getItem(`TRIP#${id}`, `INC#${t.activeIncidentId}`) : undefined;
+  const t = await getTrip(id); if (!t?.activeIncidentId) return undefined;
+  return (await getItem(`TRIP#${id}`, `INC#${t.activeIncidentId}`)) ?? { incidentId: t.activeIncidentId };
 };
 export const putScan = (id: string, at: string, segs: Segment[]) => putItem({ pk: `TRIP#${id}`, sk: `SCAN#${at}`, at, ttl: ttlDays(2),
   segs: segs.map(s => ({ idx: s.idx, km: s.km, fused: s.fused })) });

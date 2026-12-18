@@ -1,0 +1,108 @@
+import { test, expect, vi } from 'vitest';
+import { segmentRoute } from '@kohra/core';
+import { steps, onGeofenceEvent, approve, pickStop, type IncidentDeps } from '../src/lib/incident.js';
+
+const segs = segmentRoute([[77.2, 28.6], [77.2, 29.05]], 60); // 50 km
+
+function deps(over: Partial<IncidentDeps> = {}) {
+  const items = new Map<string, any>(); const seen = new Set<string>();
+  const d: IncidentDeps & { items: Map<string, any> } = {
+    items,
+    now: () => new Date('2026-12-19T00:00:00Z'),
+    getItem: async (pk, sk) => items.get(`${pk}|${sk}`),
+    putItem: async it => { items.set(`${it.pk}|${it.sk}`, it); },
+    update: async (pk, sk, set) => { items.set(`${pk}|${sk}`, { ...items.get(`${pk}|${sk}`), ...set }); },
+    claimEvent: async id => { if (seen.has(id)) return false; seen.add(id); return true; },
+    getSegments: async () => segs,
+    recentScans: async () => [],
+    latestPosition: async () => undefined,
+    places: async () => [],
+    curatedStops: [],
+    geofence: { put: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
+    sfn: { success: vi.fn(async () => {}) },
+    notify: vi.fn(async () => ({})),
+    ...over,
+  };
+  d.items.set('TRIP#t1|META', { tripId: 't1', status: 'ACTIVE', driverName: 'Sukhwinder', ownerName: 'Ramesh', lang: 'pa' });
+  return d;
+}
+const base = { tripId: 't1', hazard: { kind: 'INCIDENT', segIdx: 6, kmAhead: 30, fused: { category: 'VERY_DENSE', visM: 40, source: 'MEASURED', tags: [] } }, driverKm: 0, nowIso: '2026-12-19T00:00:00Z' };
+
+test('create -> incident is ALERTED and becomes the trip active incident', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  expect(d.items.get(`TRIP#t1|INC#${incidentId}`)).toMatchObject({ state: 'ALERTED', hazardKm: 30, timeline: [{ event: 'ALERTED' }] });
+  expect(d.items.get('TRIP#t1|META').activeIncidentId).toBe(incidentId);
+});
+
+test('pickStop: only stops between driver+2 km and hazard-2 km, nearest to the hazard side first', () => {
+  const near = { name: 'Driver Dhaba', lat: 28.69, lon: 77.2 };   // ~10 km
+  const later = { name: 'Late Dhaba', lat: 28.835, lon: 77.2 };   // ~26 km
+  const beyond = { name: 'In The Fog', lat: 28.88, lon: 77.2 };   // ~31 km, past hazard at 30
+  const s = pickStop(segs, 0, 30, [near, later, beyond]);
+  expect(s).toMatchObject({ name: 'Late Dhaba', kind: 'PLACES' });
+  expect(s!.km).toBeLessThan(28);
+});
+test('pickStop: nothing usable -> undefined (driver gets the lay-by instruction)', () =>
+  expect(pickStop(segs, 0, 30, [{ name: 'In The Fog', lat: 28.88, lon: 77.2 }])).toBeUndefined());
+
+test('findStop falls back to NONE when Places and curated are empty', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  expect(await steps({ step: 'findStop', ...base, incidentId } as any, d)).toMatchObject({ kind: 'NONE' });
+});
+
+test('duplicate geofence ENTER -> exactly one SendTaskSuccess', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await d.update('TRIP#t1', `INC#${incidentId}`, { state: 'AWAITING_STOP', stopToken: 'tok' });
+  const ev = { id: 'evt-1', detail: { EventType: 'ENTER', GeofenceId: incidentId, DeviceId: 't1', SampleTime: '2026-12-19T00:10:00Z' } };
+  await onGeofenceEvent(ev, d); await onGeofenceEvent(ev, d);
+  expect(d.sfn.success).toHaveBeenCalledTimes(1);
+  expect(d.items.get(`TRIP#t1|INC#${incidentId}`)).toMatchObject({ state: 'STOPPED', stoppedHow: 'geofence' });
+});
+
+test('ENTER before the stop token exists -> stoppedAt recorded, saveStopToken then succeeds immediately', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await onGeofenceEvent({ id: 'e2', detail: { EventType: 'ENTER', GeofenceId: incidentId, DeviceId: 't1', SampleTime: '2026-12-19T00:01:00Z' } }, d);
+  expect(d.sfn.success).not.toHaveBeenCalled();
+  await steps({ step: 'saveStopToken', ...base, incidentId, token: 'late-token' } as any, d);
+  expect(d.sfn.success).toHaveBeenCalledWith('late-token', expect.anything());
+});
+
+test('approve twice -> 200 then 409, timeline unchanged by the second', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await steps({ step: 'askOwner', ...base, incidentId, token: 'owner-tok' } as any, d);
+  expect((await approve('t1', incidentId, d)).statusCode).toBe(200);
+  const len = d.items.get(`TRIP#t1|INC#${incidentId}`).timeline.length;
+  expect((await approve('t1', incidentId, d)).statusCode).toBe(409);
+  expect(d.items.get(`TRIP#t1|INC#${incidentId}`).timeline.length).toBe(len);
+  expect(d.sfn.success).toHaveBeenCalledTimes(1);
+});
+
+test('approve on a closed incident -> 409', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await steps({ step: 'askOwner', ...base, incidentId, token: 'owner-tok' } as any, d);
+  await steps({ step: 'close', ...base, incidentId } as any, d);
+  expect((await approve('t1', incidentId, d)).statusCode).toBe(409);
+});
+
+test('close clears the active incident and removes the geofence', async () => {
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await steps({ step: 'close', ...base, incidentId } as any, d);
+  expect(d.items.get('TRIP#t1|META')).toMatchObject({ activeIncidentId: null, lastIncidentId: incidentId });
+  expect(d.geofence.remove).toHaveBeenCalledWith(incidentId);
+});
+
+test('pickStop prefers a truck-friendly stop (dhaba / fuel) over a nearer generic restaurant', () => {
+  const pizza = { name: 'Roms Pizza', lat: 28.835, lon: 77.2 };                       // ~26 km
+  const dhaba = { name: 'Driver Dhaba', lat: 28.75, lon: 77.2 };                      // ~17 km
+  const fuel = { name: 'Indian Oil', lat: 28.70, lon: 77.2, category: 'fueling_station' }; // ~11 km
+  expect(pickStop(segs, 0, 30, [pizza, dhaba, fuel])!.name).toBe('Driver Dhaba');
+  expect(pickStop(segs, 0, 30, [pizza, fuel])!.name).toBe('Indian Oil');
+  expect(pickStop(segs, 0, 30, [pizza])!.name).toBe('Roms Pizza');                   // still better than nothing
+});

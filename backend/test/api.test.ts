@@ -121,3 +121,15 @@ test('GET /audio/{sha1}.mp3 -> 302 to a fresh signed S3 URL; bad names -> 404', 
   expect(r.headers?.location).toBe(`https://s3.example/audio/${h}.mp3?sig=1`);
   expect((await route(req('GET', '/audio/../../secret.mp3'), d)).statusCode).toBe(404);
 });
+
+test('POST /trips/{id}/stopped: refused while moving, accepted once the truck is still', async () => {
+  const { d, id, token } = await created();
+  await d.db.update(`TRIP#${id}`, 'META', { activeIncidentId: 'i1' });
+  await d.db.putItem({ pk: `TRIP#${id}`, sk: 'INC#i1', state: 'AWAITING_STOP', stopToken: 'tok-stop', timeline: [] });
+  await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh: 30 }, {}, { t: token }), d);
+  expect((await route(req('POST', `/trips/${id}/stopped`, {}, {}, { t: token }), d)).statusCode).toBe(409);
+  d.tick(5); await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh: 0 }, {}, { t: token }), d);
+  expect((await route(req('POST', `/trips/${id}/stopped`, {}, {}, { t: token }), d)).statusCode).toBe(200);
+  expect(d.sfn.success).toHaveBeenCalledWith('tok-stop', expect.objectContaining({ how: 'button' }));
+  expect(d.items.get(`TRIP#${id}|INC#i1`).state).toBe('STOPPED');
+});
