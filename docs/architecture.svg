@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 900" width="1400" height="900" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0e1822"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e1251b"/></marker>
+    <style>
+      .zone { fill: #ffffff; stroke: #c3ccd4; stroke-width: 1.5; rx: 14; }
+      .zt { font-size: 15px; font-weight: 700; fill: #5b6873; }
+      .b { fill: #f7f6f1; stroke: #0e1822; stroke-width: 1.6; rx: 9; }
+      .k { fill: #ffb400; stroke: #0e1822; stroke-width: 1.6; rx: 9; }
+      .t { font-size: 15px; font-weight: 700; fill: #0e1822; }
+      .s { font-size: 12.5px; fill: #3c4852; }
+      .e { stroke: #0e1822; stroke-width: 1.5; fill: none; marker-end: url(#a); }
+      .hot { stroke: #e1251b; stroke-width: 2.4; fill: none; marker-end: url(#r); }
+      .l { font-size: 12px; fill: #0e1822; }
+      .lr { font-size: 12px; font-weight: 700; fill: #e1251b; }
+    </style>
+  </defs>
+  <rect width="1400" height="900" fill="#e9edf0"/>
+  <text x="36" y="48" font-size="26" font-weight="800" fill="#0e1822">Kohra Saathi on AWS</text>
+  <text x="36" y="74" font-size="14" fill="#3c4852">ap-south-1 (Mumbai) · one CDK stack · red path = a fog incident, from warning to "safe to go"</text>
+
+  <!-- People -->
+  <rect class="zone" x="24" y="100" width="190" height="560"/>
+  <text class="zt" x="40" y="126">People</text>
+  <rect class="k" x="40" y="150" width="158" height="92"/><text class="t" x="54" y="178">Driver's phone</text><text class="s" x="54" y="198">PWA on the dashboard</text><text class="s" x="54" y="216">voice in his language</text><text class="s" x="54" y="232">GPS every 15 s</text>
+  <rect class="b" x="40" y="430" width="158" height="78"/><text class="t" x="54" y="458">Fleet owner</text><text class="s" x="54" y="478">dashboard, one tap:</text><text class="s" x="54" y="494">"Haan, ruk jao"</text>
+
+  <!-- Front door -->
+  <rect class="zone" x="240" y="100" width="250" height="560"/>
+  <text class="zt" x="256" y="126">Front door</text>
+  <rect class="b" x="256" y="150" width="218" height="58"/><text class="t" x="270" y="175">Amplify Hosting</text><text class="s" x="270" y="194">React PWA, service worker</text>
+  <rect class="b" x="256" y="224" width="218" height="70"/><text class="t" x="270" y="249">API Gateway HTTP API</text><text class="s" x="270" y="268">→ Lambda api (router)</text><text class="s" x="270" y="284">driver token / owner JWT</text>
+  <rect class="b" x="256" y="310" width="218" height="58"/><text class="t" x="270" y="335">AppSync Events</text><text class="s" x="270" y="354">trip-changed pings to both screens</text>
+  <rect class="b" x="256" y="384" width="218" height="58"/><text class="t" x="270" y="409">Cognito</text><text class="s" x="270" y="428">owner sign-in, code + PKCE</text>
+  <rect class="b" x="256" y="458" width="218" height="58"/><text class="t" x="270" y="483">Transcribe streaming</text><text class="s" x="270" y="502">driver says "ruk gaya" (hi-IN)</text>
+
+  <!-- Fog brain -->
+  <rect class="zone" x="516" y="100" width="410" height="560"/>
+  <text class="zt" x="532" y="126">Fog brain</text>
+  <rect class="b" x="532" y="150" width="180" height="58"/><text class="t" x="546" y="175">Scheduler</text><text class="s" x="546" y="194">EventBridge, every 10 min</text>
+  <rect class="b" x="732" y="150" width="178" height="58"/><text class="t" x="746" y="175">Lambda fogScan</text><text class="s" x="746" y="194">fuse, look 40 km ahead</text>
+  <rect class="b" x="732" y="224" width="178" height="96"/><text class="t" x="746" y="248">Fog sources</text><text class="s" x="746" y="268">METAR: Measured</text><text class="s" x="746" y="285">IMD highway: Official</text><text class="s" x="746" y="302">ECMWF model: Estimate</text>
+  <rect class="k" x="532" y="340" width="378" height="116"/><text class="t" x="546" y="366">Step Functions: kohra-fog-incident</text>
+  <text class="s" x="546" y="388">find safe stop → tell driver → ask owner (task token)</text><text class="s" x="546" y="405">+ in parallel: wait for the truck to stop (escalates)</text><text class="s" x="546" y="422">→ recovery loop (≥200 m twice) → "safe to go" → close</text><text class="s" x="546" y="440">Lambda IncidentSteps · Catch → abort, never silent</text>
+  <rect class="b" x="532" y="476" width="378" height="74"/><text class="t" x="546" y="500">Amazon Location</text><text class="s" x="546" y="520">Routes (truck) · Places (dhaba, fuel) · Maps</text><text class="s" x="546" y="537">Tracker → Geofence collection (300 m circle at the stop)</text>
+  <rect class="b" x="532" y="566" width="378" height="58"/><text class="t" x="546" y="591">EventBridge rule: geofence ENTER</text><text class="s" x="546" y="610">→ Lambda geoEvent: "truck reached the dhaba" (no tap)</text>
+
+  <!-- Voice and words -->
+  <rect class="zone" x="952" y="100" width="424" height="560"/>
+  <text class="zt" x="968" y="126">Voice and words</text>
+  <rect class="b" x="968" y="150" width="392" height="58"/><text class="t" x="982" y="175">Lambda notify</text><text class="s" x="982" y="194">templates → audio + text + Web Push (VAPID)</text>
+  <rect class="k" x="968" y="224" width="190" height="70"/><text class="t" x="982" y="249">Polly</text><text class="s" x="982" y="268">Kajal neural, hi-IN</text><text class="s" x="982" y="284">MP3 cached in S3</text>
+  <rect class="b" x="1170" y="224" width="190" height="70"/><text class="t" x="1184" y="249">Translate</text><text class="s" x="1184" y="268">8 more Indian languages</text><text class="s" x="1184" y="284">labelled "machine"</text>
+  <rect class="b" x="968" y="310" width="392" height="74"/><text class="t" x="982" y="335">Bedrock Nova Lite + Guardrail</text><text class="s" x="982" y="354">owner's after-incident summary only; every number</text><text class="s" x="982" y="371">checked against the record, else a template</text>
+  <rect class="b" x="968" y="400" width="392" height="58"/><text class="t" x="982" y="425">SSM Parameter Store</text><text class="s" x="982" y="444">owner key, VAPID private key (SecureString)</text>
+
+  <!-- Data and ops -->
+  <rect class="zone" x="24" y="684" width="1352" height="190"/>
+  <text class="zt" x="40" y="710">Data and operations</text>
+  <rect class="b" x="40" y="730" width="300" height="74"/><text class="t" x="54" y="755">DynamoDB: one table "kohra"</text><text class="s" x="54" y="774">trips, route, scans, positions, incidents</text><text class="s" x="54" y="791">TTL · stream (keys only)</text>
+  <rect class="b" x="360" y="730" width="250" height="74"/><text class="t" x="374" y="755">Lambda realtime</text><text class="s" x="374" y="774">stream → one ping per trip</text><text class="s" x="374" y="791">→ AppSync Events (IAM publish)</text>
+  <rect class="b" x="630" y="730" width="230" height="74"/><text class="t" x="644" y="755">S3</text><text class="s" x="644" y="774">Polly audio cache</text><text class="s" x="644" y="791">(presigned, 5 min)</text>
+  <rect class="b" x="880" y="730" width="250" height="74"/><text class="t" x="894" y="755">CloudWatch + X-Ray</text><text class="s" x="894" y="774">dashboard: alerts, incidents,</text><text class="s" x="894" y="791">errors, scan p95 · EMF metric</text>
+  <rect class="b" x="1150" y="730" width="210" height="74"/><text class="t" x="1164" y="755">AWS CDK</text><text class="s" x="1164" y="774">stack KohraSaathi</text><text class="s" x="1164" y="791">one cdk deploy</text>
+  <text class="s" x="40" y="840">Replay: Lambda replay drives a recorded night (8-9 Jan 2026) through the real tracker, geofences and state machine at 30x, so the demo is the system, not a mock-up.</text>
+
+  <!-- edges -->
+  <path class="e" d="M198,180 H256"/>
+  <path class="e" d="M198,215 C228,215 232,255 256,255"/><text class="l" x="204" y="248">position</text>
+  <path class="e" d="M198,470 C228,470 230,413 256,413"/>
+  <path class="e" d="M198,490 C230,490 232,280 256,280"/><text class="l" x="200" y="318">approve</text>
+  <path class="e" d="M712,179 H732"/>
+  <path class="e" d="M821,208 V224"/>
+  <path class="hot" d="M821,320 V340"/><text class="lr" x="832" y="334">fog ahead</text>
+  <path class="e" d="M474,270 H503 V513 H532"/><text class="l" transform="translate(498,470) rotate(-90)">tracker</text>
+  <path class="e" d="M721,550 V566"/>
+  <path class="hot" d="M910,595 C930,595 935,430 910,430"/><text class="lr" transform="translate(944,560) rotate(-90)">stop token</text>
+  <path class="hot" d="M910,370 C935,370 940,179 968,179"/>
+  <path class="hot" d="M1164,150 V90 H119 V150"/><text class="lr" x="700" y="84">alerts: voice + push to the cab</text>
+  <path class="e" d="M1063,208 V224"/>
+  <path class="e" d="M1265,208 V224"/>
+  <path class="e" d="M340,767 H360"/>
+  <path class="e" d="M485,730 V339 H476"/>
+  </svg>
