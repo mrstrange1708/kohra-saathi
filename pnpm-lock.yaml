@@ -126,6 +126,9 @@ importers:
       '@aws-sdk/client-geo-routes':
         specifier: ^3.700.0
         version: 3.1192.0
+      '@aws-sdk/client-polly':
+        specifier: ^3.1192.0
+        version: 3.1192.0
       '@aws-sdk/client-translate':
         specifier: ^3.1192.0
         version: 3.1192.0
@@ -135,6 +138,12 @@ importers:
       '@kohra/core':
         specifier: workspace:*
         version: link:../core
+      '@smithy/eventstream-codec':
+        specifier: ^4.5.2
+        version: 4.5.2
+      '@smithy/util-utf8':
+        specifier: ^4.5.2
+        version: 4.5.2
     devDependencies:
       puppeteer-core:
         specifier: ^26.3.0
@@ -151,6 +160,12 @@ importers:
       '@kohra/core':
         specifier: workspace:*
         version: link:../core
+      '@smithy/eventstream-codec':
+        specifier: ^4.5.2
+        version: 4.5.2
+      '@smithy/util-utf8':
+        specifier: ^4.5.2
+        version: 4.5.2
       maplibre-gl:
         specifier: ^4.7.1
         version: 4.7.1
@@ -1619,6 +1634,10 @@ packages:
 
   '@smithy/credential-provider-imds@4.6.0':
     resolution: {integrity: sha512-cqIzl6UkKl2O/KvGhO0Ebgq72POAsYp6n65n5Zh2CtCCcCaMsaG0D8f58j0uI/M7YlYn9Lplc6e/jtQzCc/bOA==}
+    engines: {node: '>=18.0.0'}
+
+  '@smithy/eventstream-codec@4.5.2':
+    resolution: {integrity: sha512-u4EAkaviMcQYlorFSnxFUgF/Dnbgiu2TzGmqOU4h3CL4MbvrYyNCXpFkcBwvAEU11EvspKX2zzS2uX7q+43VdQ==}
     engines: {node: '>=18.0.0'}
 
   '@smithy/fetch-http-handler@5.8.1':
@@ -4650,6 +4669,11 @@ snapshots:
     dependencies:
       '@smithy/core': 3.43.2
       '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
+  '@smithy/eventstream-codec@4.5.2':
+    dependencies:
+      '@smithy/core': 3.43.2
       tslib: 2.9.1
 
   '@smithy/fetch-http-handler@5.8.1':

@@ -81,6 +81,7 @@ export class KohraStack extends Stack {
     ownerKey.grantRead(api);
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-routes:CalculateRoutes'], resources: [`arn:aws:geo-routes:${this.region}::provider/default`] }));
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:BatchUpdateDevicePosition'], resources: [tracker.attrArn] }));
+    api.addToRolePolicy(new iam.PolicyStatement({ actions: ['transcribe:StartStreamTranscriptionWebSocket'], resources: ['*'] })); // presigned URL for the driver's voice ack; Transcribe has no resource-level ARNs here
 
     const fogScan = this.fn('FogScan', 'fogScan.ts', { timeout: Duration.seconds(90), memory: 1024 });
     this.table.grantReadWriteData(fogScan);

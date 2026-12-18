@@ -157,3 +157,22 @@ test('verifier throwing (expired / wrong pool) is 401, not 500', async () => {
   const d = fake({ verifyOwnerToken: async () => { throw new Error('Token expired'); } });
   expect((await route(req('GET', '/trips', undefined, { authorization: 'Bearer x' }), d)).statusCode).toBe(401);
 });
+
+test('GET /trips/{id}/listen: driver gets a short-lived Transcribe URL; others 403', async () => {
+  const { d, id, token } = await created();
+  d.presignTranscribe = vi.fn(async (lang: string) => `wss://transcribestreaming.example/?language-code=${lang}`);
+  expect((await route(req('GET', `/trips/${id}/listen`, undefined, {}, { t: 'nope' }), d)).statusCode).toBe(403);
+  const r = await route(req('GET', `/trips/${id}/listen`, undefined, {}, { t: token }), d);
+  expect(r.statusCode).toBe(200);
+  expect(JSON.parse(r.body!).url).toContain('language-code=hi-IN');
+});
+
+test('POST stopped with how=voice is recorded as a voice acknowledgement', async () => {
+  const { d, id, token } = await created();
+  await d.db.update(`TRIP#${id}`, 'META', { activeIncidentId: 'i1' });
+  await d.db.putItem({ pk: `TRIP#${id}`, sk: 'INC#i1', state: 'AWAITING_STOP', stopToken: 'tok-stop', timeline: [] });
+  await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh: 0 }, {}, { t: token }), d);
+  expect((await route(req('POST', `/trips/${id}/stopped`, { how: 'voice' }, {}, { t: token }), d)).statusCode).toBe(200);
+  expect(d.items.get(`TRIP#${id}|INC#i1`)).toMatchObject({ stoppedHow: 'voice' });
+  expect(d.sfn.success).toHaveBeenCalledWith('tok-stop', expect.objectContaining({ how: 'voice' }));
+});

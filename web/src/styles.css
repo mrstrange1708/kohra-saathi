@@ -105,3 +105,7 @@ button { font: inherit; cursor: pointer; }
 }
 .gate .or { margin: 4px 0 0; text-align: center; color: #5b6873; font-size: 14px; }
 .panel .signout { float: right; margin-top: -40px; }
+.ack { display: grid; gap: 10px; margin-top: 16px; }
+.ack .stopped { margin-top: 0; }
+.voice { padding: 16px; border-radius: 16px; border: 2px solid var(--white); background: transparent; color: var(--white); font-size: 22px; font-weight: 700; }
+.voice:disabled { opacity: .85; font-style: italic; }

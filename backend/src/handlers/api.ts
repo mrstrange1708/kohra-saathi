@@ -35,6 +35,8 @@ export interface ApiDeps {
   onApprove?: (tripId: string, incidentId: string) => Promise<Res>;
   onReplay?: (tripId: string) => Promise<unknown>;
   presignAudio?: (key: string) => Promise<string>;
+  /** Presigned Transcribe streaming WebSocket URL (driver says "ruk gaya" instead of tapping). */
+  presignTranscribe?: (lang: string) => Promise<string>;
 }
 
 export const json = (statusCode: number, body: unknown): Res => ({ statusCode, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -125,16 +127,23 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
       return json(200, { ok: true });
     }
 
+    if (m === 'GET' && p[2] === 'listen' && d.presignTranscribe) {
+      if (!driver) return json(403, { error: 'driver only' });
+      // ponytail: hi-IN for every driver; the stop phrases are the same in Hindustani and Punjabi speech.
+      return json(200, { url: await d.presignTranscribe('hi-IN') });
+    }
+
     if (m === 'POST' && p[2] === 'stopped') {
       if (!driver) return json(403, { error: 'driver only' });
+      const how = body().how === 'voice' ? 'voice' : 'button';
       const [last] = await d.db.recentPositions(id, 1);
       const inc = trip.activeIncidentId ? await d.db.getItem(pk, `INC#${trip.activeIncidentId}`) : undefined;
       if (!last || last.speedKmh >= STOP_KMH) return json(409, { error: 'truck is still moving' });
       if (!inc || inc.state !== 'AWAITING_STOP' || !inc.stopToken) return json(409, { error: 'no stop pending' });
       const now = d.now().toISOString();
-      await d.db.update(pk, `INC#${trip.activeIncidentId}`, { state: 'STOPPED', stopToken: null, stoppedAt: now, stoppedHow: 'button',
-        timeline: [...(inc.timeline ?? []), { at: now, event: 'STOPPED', how: 'button' }] });
-      await d.sfn.success(inc.stopToken, { stoppedAt: now, how: 'button' });
+      await d.db.update(pk, `INC#${trip.activeIncidentId}`, { state: 'STOPPED', stopToken: null, stoppedAt: now, stoppedHow: how,
+        timeline: [...(inc.timeline ?? []), { at: now, event: 'STOPPED', how }] });
+      await d.sfn.success(inc.stopToken, { stoppedAt: now, how });
       return json(200, { ok: true });
     }
 
@@ -200,6 +209,14 @@ async function realDeps(): Promise<ApiDeps> {
     onApprove: async (tripId, incidentId) => {
       const [{ approve }, { realIncidentDeps }] = await Promise.all([import('../lib/incident.js'), import('../lib/incidentDeps.js')]);
       return approve(tripId, incidentId, await realIncidentDeps());
+    },
+    presignTranscribe: async lang => {
+      const [{ SignatureV4 }, { Sha256 }, { defaultProvider }] = await Promise.all([import('@smithy/signature-v4'), import('@aws-crypto/sha256-js'), import('@aws-sdk/credential-provider-node')]);
+      const region = process.env.AWS_REGION!, hostname = `transcribestreaming.${region}.amazonaws.com:8443`;
+      const signed = await new SignatureV4({ service: 'transcribe', region, credentials: defaultProvider(), sha256: Sha256 }).presign(
+        { method: 'GET', protocol: 'wss:', hostname, path: '/stream-transcription-websocket', headers: { host: hostname },
+          query: { 'language-code': lang, 'media-encoding': 'pcm', 'sample-rate': '16000' } }, { expiresIn: 60 });
+      return `wss://${hostname}${signed.path}?${new URLSearchParams(signed.query as Record<string, string>)}`;
     },
     presignAudio: key => getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.ASSETS_BUCKET!, Key: key }), { expiresIn: 300 }),
   };

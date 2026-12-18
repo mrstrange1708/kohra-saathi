@@ -3,6 +3,10 @@ import { useParams } from 'react-router-dom';
 import { positionKm, type Lang, type Segment } from '@kohra/core';
 import { LIVE, onTripChange } from '../live';
 import { api, HttpError, store } from '../api';
+import { listenForStop } from '../listen';
+
+/** Transcribe listens in hi-IN; "ruk gaya" is the same spoken phrase in Hindi, Punjabi and Urdu. Others use the button. */
+const VOICE_LANGS: string[] = ['hi', 'pa', 'ur'];
 import { LANGS, MACHINE, t } from '../i18n';
 import { announce, keepScreenOn, unlockAudio } from '../audio';
 import { driverView } from '../view';
@@ -17,6 +21,16 @@ export default function Drive() {
   const [err, setErr] = useState<'invalid' | 'offline' | null>(null);
   const heard = useRef<string>(store.get(`kohra.heard.${tripId}`) ?? '');
   const q = `?t=${encodeURIComponent(token)}`;
+  const [heardText, setHeardText] = useState<string>();
+
+  async function sayStopped() {
+    setHeardText(t(lang!, 'listening'));
+    try {
+      const { url } = await api<{ url: string }>(`/trips/${tripId}/listen${q}`);
+      if (await listenForStop(url, s => s && setHeardText(s))) await api(`/trips/${tripId}/stopped${q}`, { method: 'POST', body: JSON.stringify({ how: 'voice' }) });
+    } catch (e) { console.warn('voice', e); }
+    setHeardText(undefined);
+  }
 
   // Refetch on every AppSync Events ping; poll as the safety net (spec §4.7).
   useEffect(() => {
@@ -97,7 +111,10 @@ export default function Drive() {
       {latest && <p className="said">{latest.text}{latest.machineTranslated && <small> · {t(lang, 'machine')}</small>}</p>}
 
       {view?.kind === 'STOP' && speed < 3 && data?.position && data.trip.mode === 'live' && (
-        <button className="stopped" onClick={() => api(`/trips/${tripId}/stopped${q}`, { method: 'POST' }).catch(() => {})}>{t(lang, 'stoppedBtn')}</button>
+        <div className="ack">
+          <button className="stopped" onClick={() => api(`/trips/${tripId}/stopped${q}`, { method: 'POST' }).catch(() => {})}>{t(lang, 'stoppedBtn')}</button>
+          {VOICE_LANGS.includes(lang) && <button className="voice" disabled={!!heardText} onClick={sayStopped}>{heardText ?? t(lang, 'sayStop')}</button>}
+        </div>
       )}
       <footer>
         {data?.trip.mode === 'replay' && <span>{t(lang, 'replay')} · {data.trip.simNow ? new Date(data.trip.simNow).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : ''}</span>}
