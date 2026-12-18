@@ -1,0 +1,92 @@
+import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import type { Construct } from 'constructs';
+import * as ddb from 'aws-cdk-lib/aws-dynamodb';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as amplify from 'aws-cdk-lib/aws-amplify';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
+import * as location from 'aws-cdk-lib/aws-location';
+import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
+import { fileURLToPath } from 'node:url';
+
+const backend = (f: string) => fileURLToPath(new URL(`../../backend/src/handlers/${f}`, import.meta.url));
+
+export class KohraStack extends Stack {
+  readonly table: ddb.Table;
+  readonly assets: s3.Bucket;
+  readonly lambdaEnv: Record<string, string>;
+
+  constructor(scope: Construct, id: string, props: StackProps) {
+    super(scope, id, props);
+
+    this.table = new ddb.Table(this, 'Table', {
+      tableName: 'kohra',
+      partitionKey: { name: 'pk', type: ddb.AttributeType.STRING },
+      sortKey: { name: 'sk', type: ddb.AttributeType.STRING },
+      billingMode: ddb.BillingMode.PAY_PER_REQUEST,
+      timeToLiveAttribute: 'ttl',
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    this.table.addGlobalSecondaryIndex({
+      indexName: 'gsi1',
+      partitionKey: { name: 'gsi1pk', type: ddb.AttributeType.STRING },
+      sortKey: { name: 'gsi1sk', type: ddb.AttributeType.STRING },
+    });
+
+    const bucketProps = { blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL, enforceSSL: true, removalPolicy: RemovalPolicy.DESTROY, autoDeleteObjects: true };
+    this.assets = new s3.Bucket(this, 'Assets', { bucketName: `kohra-assets-${this.account}`, ...bucketProps });
+    // CloudFront is blocked until the new account is verified, so the PWA is hosted on Amplify Hosting (HTTPS, manual deploys).
+    const app = new amplify.CfnApp(this, 'WebApp', {
+      name: 'kohra-saathi',
+      platform: 'WEB',
+      customRules: [{ source: '</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webmanifest|mp3)$)([^.]+$)/>', target: '/index.html', status: '200' }],
+    });
+    const branch = new amplify.CfnBranch(this, 'WebMain', { appId: app.attrAppId, branchName: 'main', stage: 'PRODUCTION' });
+    const webUrl = `https://main.${app.attrDefaultDomain}`;
+
+    const tracker = new location.CfnTracker(this, 'Tracker', { trackerName: 'kohra-trucks', positionFiltering: 'TimeBased', description: 'kohra-saathi truck positions' });
+    const fences = new location.CfnGeofenceCollection(this, 'Fences', { collectionName: 'kohra-stops', description: 'kohra-saathi safe-stop geofences' });
+    new location.CfnTrackerConsumer(this, 'TrackerConsumer', { trackerName: tracker.ref, consumerArn: fences.attrArn });
+
+    const ownerKey = ssm.StringParameter.fromSecureStringParameterAttributes(this, 'OwnerKey', { parameterName: '/kohra/owner-key' });
+
+    this.lambdaEnv = {
+      TABLE: this.table.tableName,
+      ASSETS_BUCKET: this.assets.bucketName,
+      WEB_URL: webUrl,
+      TRACKER: tracker.trackerName,
+      GEOFENCES: fences.collectionName,
+      OWNER_KEY_PARAM: '/kohra/owner-key',
+    };
+
+    const api = this.fn('Api', 'api.ts');
+    this.table.grantReadWriteData(api);
+    ownerKey.grantRead(api);
+
+    const http = new apigw.HttpApi(this, 'Http', {
+      apiName: 'kohra-api',
+      corsPreflight: { allowOrigins: ['*'], allowMethods: [apigw.CorsHttpMethod.ANY], allowHeaders: ['content-type', 'x-owner-key'] },
+    });
+    http.addRoutes({ path: '/{proxy+}', methods: [apigw.HttpMethod.ANY], integration: new HttpLambdaIntegration('ApiInt', api) });
+
+    new CfnOutput(this, 'ApiUrl', { value: http.apiEndpoint });
+    new CfnOutput(this, 'WebUrl', { value: webUrl });
+    new CfnOutput(this, 'AmplifyAppId', { value: app.attrAppId });
+    new CfnOutput(this, 'AmplifyBranch', { value: branch.branchName });
+  }
+
+  fn(id: string, file: string, opts: { timeout?: Duration; memory?: number } = {}) {
+    return new NodejsFunction(this, id, {
+      entry: backend(file),
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: opts.memory ?? 512,
+      timeout: opts.timeout ?? Duration.seconds(29),
+      environment: { ...this.lambdaEnv, NODE_OPTIONS: '--enable-source-maps' },
+      bundling: { format: OutputFormat.ESM, target: 'node22', sourceMap: true, mainFields: ['module', 'main'],
+        banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);" },
+    });
+  }
+}
