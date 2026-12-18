@@ -4,10 +4,11 @@ import { route, type ApiDeps } from '../src/handlers/api.js';
 function fake(over: Partial<ApiDeps> = {}) {
   const items = new Map<string, any>();
   const positions: any[] = [];
-  const d: ApiDeps & { items: Map<string, any>; positions: any[] } = {
-    items, positions,
+  let clock = Date.parse('2026-12-19T00:00:00Z');
+  const d: ApiDeps & { items: Map<string, any>; positions: any[]; tick: (s: number) => void } = {
+    items, positions, tick: (sec: number) => { clock += sec * 1000; },
     ownerKey: async () => 'owner-secret',
-    now: () => new Date('2026-12-19T00:00:00Z'),
+    now: () => new Date(clock),
     webUrl: 'https://web.example',
     calcRoute: async () => ({ line: [[77.2, 28.6], [77.2, 29.05]], minutes: 60 }),
     db: {
@@ -59,26 +60,64 @@ test('GET /trips/{id}: wrong driver token -> 403, right token -> 200 without sec
   expect(ok.body).not.toContain('tokenHash');
 });
 
-test('position updates the AWS tracker; 3 min stopped with a pending stop token -> exactly one SendTaskSuccess', async () => {
+test('position updates the AWS tracker; 3 min stopped (server clock) with a pending stop token -> exactly one SendTaskSuccess', async () => {
   const { d, id, token } = await created();
   await d.db.update(`TRIP#${id}`, 'META', { activeIncidentId: 'i1' });
   await d.db.putItem({ pk: `TRIP#${id}`, sk: 'INC#i1', state: 'AWAITING_STOP', stopToken: 'tok-stop', timeline: [] });
-  const post = (at: string, speedKmh: number) => route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh, at }, {}, { t: token }), d);
-  await post('2026-12-19T00:00:00Z', 0);
-  await post('2026-12-19T00:01:40Z', 1);
+  const post = (speedKmh: number) => route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh }, {}, { t: token }), d);
+  await post(0); d.tick(100);
+  await post(1);
   expect(d.sfn.success).not.toHaveBeenCalled();
-  await post('2026-12-19T00:03:20Z', 0);
-  await post('2026-12-19T00:03:40Z', 0);
+  d.tick(100); await post(0);
+  d.tick(20); await post(0);
   expect(d.sfn.success).toHaveBeenCalledTimes(1);
   expect(d.tracker.update).toHaveBeenCalledTimes(4);
+});
+
+test('a client-supplied timestamp cannot fake a long stop', async () => {
+  const { d, id, token } = await created();
+  await d.db.update(`TRIP#${id}`, 'META', { activeIncidentId: 'i1' });
+  await d.db.putItem({ pk: `TRIP#${id}`, sk: 'INC#i1', state: 'AWAITING_STOP', stopToken: 'tok-stop', timeline: [] });
+  await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh: 0, at: '2020-01-01T00:00:00Z' }, {}, { t: token }), d);
+  await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh: 0, at: '2030-01-01T00:00:00Z' }, {}, { t: token }), d);
+  expect(d.sfn.success).not.toHaveBeenCalled();
+});
+
+test('invalid speed is rejected', async () => {
+  const { d, id, token } = await created();
+  for (const speedKmh of [-5, 'fast', 1e6]) expect((await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh }, {}, { t: token }), d)).statusCode).toBe(400);
+});
+
+test('push subscription: only https endpoints on known push services, stored as {endpoint, keys}', async () => {
+  const { d, id, token } = await created();
+  const bad = await route(req('POST', `/trips/${id}/push`, { endpoint: 'http://169.254.169.254/latest', keys: { p256dh: 'x', auth: 'y' } }, {}, { t: token }), d);
+  expect(bad.statusCode).toBe(400);
+  const good = await route(req('POST', `/trips/${id}/push`, { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'BPk_x-1', auth: 'aZ_9' }, evil: 1 }, {}, { t: token }), d);
+  expect(good.statusCode).toBe(200);
+  expect(d.items.get(`TRIP#${id}|META`).pushSubs).toEqual([{ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'BPk_x-1', auth: 'aZ_9' } }]);
+});
+
+test('driver link stops working once the trip has ended', async () => {
+  const { d, id, token } = await created();
+  await d.db.update(`TRIP#${id}`, 'META', { status: 'DONE' });
+  expect((await route(req('GET', `/trips/${id}`, undefined, {}, { t: token }), d)).statusCode).toBe(403);
 });
 
 test('moving truck never triggers a stop', async () => {
   const { d, id, token } = await created();
   await d.db.update(`TRIP#${id}`, 'META', { activeIncidentId: 'i1' });
   await d.db.putItem({ pk: `TRIP#${id}`, sk: 'INC#i1', state: 'AWAITING_STOP', stopToken: 'tok-stop', timeline: [] });
-  for (const at of ['00:00:00', '00:02:00', '00:04:00']) await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh: 40, at: `2026-12-19T${at}Z` }, {}, { t: token }), d);
+  for (let i = 0; i < 3; i++) { await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh: 40 }, {}, { t: token }), d); d.tick(120); }
   expect(d.sfn.success).not.toHaveBeenCalled();
 });
 
 test('unknown route -> 404', async () => expect((await route(req('GET', '/nope'), fake())).statusCode).toBe(404));
+
+test('GET /audio/{sha1}.mp3 -> 302 to a fresh signed S3 URL; bad names -> 404', async () => {
+  const d = fake({ presignAudio: async (k: string) => `https://s3.example/${k}?sig=1` });
+  const h = 'a'.repeat(40);
+  const r = await route(req('GET', `/audio/${h}.mp3`), d);
+  expect(r.statusCode).toBe(302);
+  expect(r.headers?.location).toBe(`https://s3.example/audio/${h}.mp3?sig=1`);
+  expect((await route(req('GET', '/audio/../../secret.mp3'), d)).statusCode).toBe(404);
+});

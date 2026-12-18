@@ -20,6 +20,7 @@ export class KohraStack extends Stack {
   readonly table: ddb.Table;
   readonly assets: s3.Bucket;
   readonly lambdaEnv: Record<string, string>;
+  notify!: NodejsFunction;
 
   constructor(scope: Construct, id: string, props: StackProps) {
     super(scope, id, props);
@@ -66,6 +67,7 @@ export class KohraStack extends Stack {
 
     const api = this.fn('Api', 'api.ts');
     this.table.grantReadWriteData(api);
+    this.assets.grantRead(api, 'audio/*');
     ownerKey.grantRead(api);
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo-routes:CalculateRoutes'], resources: [`arn:aws:geo-routes:${this.region}::provider/default`] }));
     api.addToRolePolicy(new iam.PolicyStatement({ actions: ['geo:BatchUpdateDevicePosition'], resources: [tracker.attrArn] }));
@@ -84,6 +86,19 @@ export class KohraStack extends Stack {
     });
     http.addRoutes({ path: '/{proxy+}', methods: [apigw.HttpMethod.ANY], integration: new HttpLambdaIntegration('ApiInt', api) });
 
+    const vapidPublic = ssm.StringParameter.valueForStringParameter(this, '/kohra/vapid-public');
+    const notify = this.fn('Notify', 'notify.ts');
+    notify.addEnvironment('API_URL', http.apiEndpoint);
+    notify.addEnvironment('VAPID_PUBLIC', vapidPublic);
+    this.table.grantReadWriteData(notify);
+    this.assets.grantReadWrite(notify, 'audio/*');
+    notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['polly:SynthesizeSpeech', 'translate:TranslateText'], resources: ['*'] }));
+    notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [`arn:aws:ssm:${this.region}:${this.account}:parameter/kohra/vapid-private`] }));
+    notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Decrypt'], resources: ['*'], conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } } }));
+    this.notify = notify;
+
+    new CfnOutput(this, 'NotifyFn', { value: notify.functionName });
+    new CfnOutput(this, 'VapidPublic', { value: vapidPublic });
     new CfnOutput(this, 'ApiUrl', { value: http.apiEndpoint });
     new CfnOutput(this, 'WebUrl', { value: webUrl });
     new CfnOutput(this, 'AmplifyAppId', { value: app.attrAppId });

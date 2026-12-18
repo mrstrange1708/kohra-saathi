@@ -30,6 +30,7 @@ export interface ApiDeps {
   /** Optional hooks wired by later tasks. */
   onApprove?: (tripId: string, incidentId: string) => Promise<Res>;
   onReplay?: (tripId: string) => Promise<unknown>;
+  presignAudio?: (key: string) => Promise<string>;
 }
 
 export const json = (statusCode: number, body: unknown): Res => ({ statusCode, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -37,7 +38,17 @@ const sha = (s: string) => createHash('sha256').update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(sha(a), sha(b));
 
 async function isOwner(r: Req, d: ApiDeps) { const k = r.headers['x-owner-key']; return !!k && same(k, await d.ownerKey()); }
-const isDriver = (r: Req, trip: any) => !!r.query.t && !!trip?.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
+const isDriver = (r: Req, trip: any) => trip?.status === 'ACTIVE' && !!r.query.t && !!trip.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/];
+const B64URL = /^[A-Za-z0-9_-]{1,200}$/;
+function cleanSub(b: any): { endpoint: string; keys: { p256dh: string; auth: string } } | undefined {
+  try {
+    const u = new URL(String(b?.endpoint));
+    if (u.protocol !== 'https:' || !PUSH_HOSTS.some(h => h.test(u.hostname))) return undefined;
+    if (!B64URL.test(b?.keys?.p256dh) || !B64URL.test(b?.keys?.auth)) return undefined;
+    return { endpoint: u.toString(), keys: { p256dh: b.keys.p256dh, auth: b.keys.auth } };
+  } catch { return undefined; }
+}
 const publicTrip = ({ tokenHash, pushSubs, ownerPushSubs, pk, sk, gsi1pk, gsi1sk, ...t }: any) => t;
 
 export async function route(r: Req, d: ApiDeps): Promise<Res> {
@@ -46,6 +57,8 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
   const m = r.method.toUpperCase();
 
   if (m === 'GET' && p[0] === 'health') return json(200, { ok: true });
+  if (m === 'GET' && p[0] === 'audio' && p.length === 2 && /^[a-f0-9]{40}\.mp3$/.test(p[1]) && d.presignAudio)
+    return { statusCode: 302, headers: { location: await d.presignAudio(`audio/${p[1]}`), 'cache-control': 'no-store' } };
 
   if (p[0] === 'trips' && p.length === 1) {
     if (!(await isOwner(r, d))) return json(401, { error: 'owner key required' });
@@ -83,16 +96,20 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
 
     if (m === 'POST' && p[2] === 'position') {
       const b = body();
-      if (typeof b.lat !== 'number' || typeof b.lon !== 'number') return json(400, { error: 'lat, lon required' });
-      const pos = { lat: b.lat, lon: b.lon, speedKmh: Number(b.speedKmh ?? 0), at: b.at ?? d.now().toISOString() };
+      const speed = Number(b.speedKmh ?? 0);
+      if (typeof b.lat !== 'number' || typeof b.lon !== 'number' || Math.abs(b.lat) > 90 || Math.abs(b.lon) > 180) return json(400, { error: 'lat, lon required' });
+      if (!Number.isFinite(speed) || speed < 0 || speed > 200) return json(400, { error: 'speedKmh must be 0-200' });
+      // Server time only: a safety decision (driver has stopped) must not trust the phone's clock.
+      const pos = { lat: b.lat, lon: b.lon, speedKmh: speed, at: d.now().toISOString() };
       await Promise.all([d.tracker.update(id, pos), d.db.putPosition(id, pos)]);
       const stopped = await detectStop(id, trip, pos, d);
       return json(200, { ok: true, stopped });
     }
 
     if (m === 'POST' && p[2] === 'push') {
-      const b = body(); const field = owner && !driver ? 'ownerPushSubs' : 'pushSubs';
-      const subs = [...(trip[field] ?? []).filter((s: any) => s.endpoint !== b.endpoint), b].slice(-3);
+      const sub = cleanSub(body()); if (!sub) return json(400, { error: 'invalid push subscription' });
+      const field = owner && !driver ? 'ownerPushSubs' : 'pushSubs';
+      const subs = [...(trip[field] ?? []).filter((s: any) => s.endpoint !== sub.endpoint), sub].slice(-3);
       await d.db.update(pk, 'META', { [field]: subs });
       return json(200, { ok: true });
     }
@@ -131,6 +148,8 @@ let deps: ApiDeps | undefined;
 async function realDeps(): Promise<ApiDeps> {
   const [{ SSMClient, GetParameterCommand }, { GeoRoutesClient, CalculateRoutesCommand }, { LocationClient, BatchUpdateDevicePositionCommand }, { SFNClient, SendTaskSuccessCommand }, db] =
     await Promise.all([import('@aws-sdk/client-ssm'), import('@aws-sdk/client-geo-routes'), import('@aws-sdk/client-location'), import('@aws-sdk/client-sfn'), import('../lib/ddb.js')]);
+  const [{ S3Client, GetObjectCommand }, { getSignedUrl }] = await Promise.all([import('@aws-sdk/client-s3'), import('@aws-sdk/s3-request-presigner')]);
+  const s3 = new S3Client({});
   const ssm = new SSMClient({}), geo = new GeoRoutesClient({}), loc = new LocationClient({}), sfn = new SFNClient({});
   let key: string | undefined;
   return {
@@ -147,6 +166,7 @@ async function realDeps(): Promise<ApiDeps> {
       putPosition: (id, p) => db.putItem({ pk: `TRIP#${id}`, sk: `POS#${p.at}`, ...p, ttl: Math.floor(Date.now() / 1000) + 3 * 86400 }) },
     tracker: { update: (id, p) => loc.send(new BatchUpdateDevicePositionCommand({ TrackerName: process.env.TRACKER!, Updates: [{ DeviceId: id, Position: [p.lon, p.lat], SampleTime: new Date(p.at) }] })) },
     sfn: { success: (token, output) => sfn.send(new SendTaskSuccessCommand({ taskToken: token, output: JSON.stringify(output) })) },
+    presignAudio: key => getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.ASSETS_BUCKET!, Key: key }), { expiresIn: 300 }),
   };
 }
 
