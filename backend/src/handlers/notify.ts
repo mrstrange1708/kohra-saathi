@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { TEMPLATES, asLang, fill, type TemplateKey } from '@kohra/core';
 
 export const OWNER_TEXT = {
-  askOwner: '{driver} is {km} km from very dense fog ({vis} m). Allow the stop? Delivery will be late until the fog lifts.',
+  askOwner: '{driver} is {km} km from dense fog ({vis}). Allow the stop? Delivery will be late until the fog lifts.',
   ownerSilent: 'No answer from you in time. {driver} was told to stop anyway (safety first).',
-  notStopped: '{driver} has not stopped yet. Fog ahead is {vis} m.',
+  notStopped: '{driver} has not stopped yet. Fog ahead: {vis}.',
   stopped: '{driver} stopped safely at {stop}.',
-  resumed: 'Fog lifted ({vis} m). {driver} is moving again.',
+  resumed: 'Fog lifted ({vis}). {driver} is moving again.',
 } as const;
 export type OwnerKey = keyof typeof OWNER_TEXT;
 

@@ -34,9 +34,22 @@ test('source labels exist for both languages', () => { for (const l of ['hi', 'p
 
 test('visText: the number when we have one, the IMD band when only an official warning', async () => {
   const { visText } = await import('../src/templates.js');
-  expect(visText({ category: 'DENSE', visM: 120, source: 'MEASURED', tags: [] }, 'hi')).toBe('120');
-  expect(visText({ category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'hi')).toBe('200 से कम');
-  expect(visText({ category: 'MODERATE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'pa')).toBe('500 ਤੋਂ ਘੱਟ');
-  expect(visText({ category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'en')).toBe('under 200');
+  expect(visText({ category: 'DENSE', visM: 120, source: 'MEASURED', tags: [] }, 'hi')).toBe('120 मीटर');
+  expect(visText({ category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'hi')).toBe('200 मीटर से कम');
+  expect(visText({ category: 'MODERATE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'pa')).toBe('500 ਮੀਟਰ ਤੋਂ ਘੱਟ');
+  expect(visText({ category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'en')).toBe('under 200 m');
   expect(visText({ category: 'UNKNOWN', source: 'NONE', tags: [] }, 'hi')).toBe('?');
+});
+
+test('the unit is said once, inside the visibility phrase, in every language (QA: "500 से कम मीटर")', async () => {
+  const { visText, metres, UNIT } = await import('../src/templates.js');
+  for (const l of ALL) {
+    const band = visText({ category: 'MODERATE', source: 'ESTIMATE', tags: [] }, l);
+    for (const vis of [band, metres(120, l)]) {
+      const t = render(l, 'headsUp', { km: 5, vis, source: 'x', speed: 40 });
+      expect(t, l).toContain(vis);
+      expect(t, `${l}: ${t}`).not.toContain(`${vis} ${UNIT[l]}`); // unit said once, inside the phrase
+    }
+  }
+  expect(metres(13500, 'ta')).toBe('13500 மீட்டர்');
 });

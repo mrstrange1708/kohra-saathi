@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { summarize, type Llm } from './summary.js';
-import { SOURCE_LABEL, asLang, haversineKm, positionKm, recovered, tripNow, visText, type Hazard, type Segment, type Stop } from '@kohra/core';
+import { SOURCE_LABEL, asLang, metres, haversineKm, positionKm, recovered, tripNow, visText, type Hazard, type Segment, type Stop } from '@kohra/core';
 
 type Place = { name: string; lat: number; lon: number; category?: string };
 /** Trucks need parking: dhabas and fuel stations first, then a dhaba-like name, then any restaurant. */
@@ -107,8 +107,8 @@ export async function steps(i: StepInput, d: IncidentDeps): Promise<any> {
     case 'resume': {
       const vis = (i as any).recovery?.vis ?? 200;
       await event(d, i, { event: 'RESUMED', vis }, { state: 'RECOVERED' });
-      await d.notify({ tripId: i.tripId, to: 'driver', key: 'resume', vars: { vis, speed: RESUME_KMH } });
-      await d.notify({ tripId: i.tripId, to: 'owner', key: 'resumed', vars: { driver: trip.driverName, vis } });
+      await d.notify({ tripId: i.tripId, to: 'driver', key: 'resume', vars: { vis: metres(vis, asLang(trip?.lang)), speed: RESUME_KMH } });
+      await d.notify({ tripId: i.tripId, to: 'owner', key: 'resumed', vars: { driver: trip.driverName, vis: metres(vis, 'en') } });
       return {};
     }
     case 'abort': // a workflow error must never leave fog alerts switched off for this trip

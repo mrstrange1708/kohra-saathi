@@ -149,8 +149,8 @@ test('official-only hazard: driver hears the IMD band and label, owner gets "und
   await steps({ step: 'askOwner', ...off, incidentId, token: 'owner-tok' } as any, d);
   const calls = (d.notify as any).mock.calls.map((c: any) => c[0]);
   const driver = calls.find((c: any) => c.to === 'driver'), owner = calls.find((c: any) => c.to === 'owner');
-  expect(driver.vars).toMatchObject({ vis: '200 ਤੋਂ ਘੱਟ', source: 'ਸਰਕਾਰੀ ਚੇਤਾਵਨੀ' }); // trip lang pa
-  expect(owner.vars.vis).toBe('under 200');
+  expect(driver.vars).toMatchObject({ vis: '200 ਮੀਟਰ ਤੋਂ ਘੱਟ', source: 'ਸਰਕਾਰੀ ਚੇਤਾਵਨੀ' }); // trip lang pa
+  expect(owner.vars.vis).toBe('under 200 m');
 });
 
 test('a Tamil trip hears a Tamil source label and band, not Hindi', async () => {
@@ -161,7 +161,7 @@ test('a Tamil trip hears a Tamil source label and band, not Hindi', async () => 
   await steps({ step: 'findStop', ...off, incidentId } as any, d);
   await steps({ step: 'alertDriver', ...off, incidentId } as any, d);
   const driver = (d.notify as any).mock.calls.map((c: any) => c[0]).find((c: any) => c.to === 'driver');
-  expect(driver.vars).toMatchObject({ vis: '200-க்கும் குறைவு', source: 'அரசு எச்சரிக்கை' });
+  expect(driver.vars).toMatchObject({ vis: '200 மீட்டருக்கும் குறைவு', source: 'அரசு எச்சரிக்கை' });
 });
 
 test('ENTER at highway speed = drove past the stop: not STOPPED, owner can see it, no SendTaskSuccess', async () => {
