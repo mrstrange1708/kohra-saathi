@@ -30,8 +30,8 @@ Kohra Saathi warns a driver *before* he drives into dense fog. The warning is fo
 1. **Every 10 minutes** a scan splits each live route into 5 km segments and estimates fog at the time the truck will reach each one. It combines three sources (see the honesty table below).
 2. **Dense fog within 40 km or 45 minutes ahead** starts a Step Functions incident.
 3. **The incident finds a real safe stop** before the fog with Amazon Location Places (a dhaba or fuel station near the route) and draws a 300 m geofence around it.
-4. **It speaks to the driver** with Polly in Hindi, with text in his language. At the same time it **asks the owner**: *"Allow the stop?"*
-5. **The truck entering the geofence confirms the stop**, with no tap needed. The driver can also say *"ruk gaya"* (Transcribe) or press one big button once parked.
+4. **It speaks to the driver** with Polly in Hindi, with text in his language. At the same time it **asks the owner**: *"Allow the stop?"*, on his dashboard and as a push notification even when the page is closed.
+5. **The truck slowing into the stop's geofence confirms the stop**, with no tap needed. Driving past at speed is logged as "drove past the safe stop", not as stopped. The driver can also say *"ruk gaya"* (Transcribe) or press one big button once parked.
 6. **It checks recovery** and only says *"ab chal sakte ho"* once visibility is ≥200 m on two scans in a row. The owner gets a short summary of the night.
 
 ## Architecture
@@ -67,7 +67,7 @@ Everything is one CDK stack (`infra/`) in ap-south-1 (Mumbai).
 | Label | Source | Rule |
 |---|---|---|
 | **Measured** | Airport visibility sensor (METAR, aviationweather.gov) within 50 km, under 90 minutes old | Always wins |
-| **Official** | IMD highway fog warning (red / orange) on a highway line within 2 km of the route | Can only make the warning stronger |
+| **Official** | IMD highway fog warning (red / orange) on a highway line within 2 km of the route | Night only. Never overrides a measurement. Can only make the warning stronger, and then it says "under 200 m (official warning)" rather than a model number |
 | **Estimate** | ECMWF IFS forecast visibility (Open-Meteo) plus a physics check (humidity, dew point, wind, night) | Used when nothing better exists |
 
 If no source answers, the stretch is **Unknown** and treated as caution, never "all clear".
