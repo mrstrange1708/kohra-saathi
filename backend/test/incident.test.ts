@@ -196,3 +196,18 @@ test('an ended execution that is not the trip\'s current one never aborts the ne
   expect(await onExecutionEnded({ status: 'TIMED_OUT', name: 't1-111', input: JSON.stringify({ tripId: 't1' }) }, d)).toMatchObject({ ignored: true });
   expect(d.items.get('TRIP#t1|META').activeIncidentId).toBe(incidentId);
 });
+test('FAILED for the current execution also cleans up (covers an abort path that itself failed)', async () => {
+  const { onExecutionEnded } = await import('../src/lib/incident.js');
+  const d = deps();
+  await steps({ step: 'create', ...base } as any, d);
+  await d.update('TRIP#t1', 'META', { activeExecution: 't1-333' });
+  await onExecutionEnded({ status: 'FAILED', name: 't1-333', input: JSON.stringify({ tripId: 't1' }) }, d);
+  expect(d.items.get('TRIP#t1|META').activeIncidentId).toBeNull();
+});
+test('trip started before activeExecution existed: a timeout still re-enables alerts', async () => {
+  const { onExecutionEnded } = await import('../src/lib/incident.js');
+  const d = deps();
+  await steps({ step: 'create', ...base } as any, d);
+  await onExecutionEnded({ status: 'TIMED_OUT', name: 't1-old', input: JSON.stringify({ tripId: 't1' }) }, d);
+  expect(d.items.get('TRIP#t1|META').activeIncidentId).toBeNull();
+});
