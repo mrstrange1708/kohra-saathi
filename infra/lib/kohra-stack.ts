@@ -96,6 +96,8 @@ export class KohraStack extends Stack {
       corsPreflight: { allowOrigins: ['*'], allowMethods: [apigw.CorsHttpMethod.ANY], allowHeaders: ['content-type', 'x-owner-key', 'authorization'] },
     });
     http.addRoutes({ path: '/{proxy+}', methods: [apigw.HttpMethod.ANY], integration: new HttpLambdaIntegration('ApiInt', api) });
+    // Open sign-up means a public API: throttle the whole stage (phones post every 15 s; dashboards refetch on pings).
+    (http.defaultStage!.node.defaultChild as apigw.CfnStage).defaultRouteSettings = { throttlingRateLimit: 25, throttlingBurstLimit: 50 };
 
     // ---- Owner accounts: Cognito user pool with self sign-up (email verified), code + PKCE from the dashboard ----
     const pool = new cognito.UserPool(this, 'Owners', {

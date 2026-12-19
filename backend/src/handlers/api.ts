@@ -29,6 +29,7 @@ export interface ApiDeps {
     recentAlerts: (id: string, n?: number) => Promise<any[]>;
     recentPositions: (id: string, n: number) => Promise<any[]>;
     putPosition: (id: string, p: { lat: number; lon: number; speedKmh: number | null; at: string }) => Promise<unknown>;
+    endTrip?: (id: string, why: string) => Promise<unknown>;
   };
   tracker: { update: (deviceId: string, p: { lat: number; lon: number; at: string }) => Promise<unknown> };
   sfn: { success: (token: string, output: unknown) => Promise<unknown> };
@@ -51,6 +52,7 @@ async function ownerOf(r: Req, d: ApiDeps): Promise<Owner | undefined> {
   if (bearer) { const sub = d.verifyOwnerToken && await d.verifyOwnerToken(bearer).catch(() => undefined); return sub ? { id: sub, admin: false } : undefined; }
   const k = r.headers['x-owner-key']; return k && same(k, await d.ownerKey()) ? { id: 'admin', admin: true } : undefined;
 }
+const MAX_ACTIVE_TRIPS = 3, REPLAY_COOLDOWN_MS = 10 * 60e3;
 const owns = (o: Owner | undefined, trip: any) => !!o && (o.admin || trip?.ownerId === o.id);
 const isDriver = (r: Req, trip: any) => trip?.status === 'ACTIVE' && !!r.query.t && !!trip.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/];
@@ -80,6 +82,9 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     if (!o) return json(401, { error: 'sign in required' });
     if (m === 'GET') return json(200, (await d.db.listActiveTrips()).filter(t => owns(o, t)).map(publicTrip));
     if (m !== 'POST') return json(405, { error: 'method not allowed' });
+    // Open sign-up on a paid account: cap what one self-registered owner can start (the owner key is the uncapped admin path).
+    if (!o.admin && (await d.db.listActiveTrips()).filter(t => t.ownerId === o.id && t.status === 'ACTIVE').length >= MAX_ACTIVE_TRIPS)
+      return json(429, { error: `You can have ${MAX_ACTIVE_TRIPS} active trips at a time. End one first.` });
     const b = body();
     const mode = b.mode === 'replay' && d.nightRoute ? 'replay' : 'live';
     const night = mode === 'replay' ? await d.nightRoute!() : undefined;
@@ -159,9 +164,22 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
       return json(200, { ok: true });
     }
 
+    if (m === 'POST' && p[2] === 'end') {
+      if (!owner) return json(403, { error: 'not your trip' });
+      if (!d.db.endTrip) return json(501, { error: 'not available' });
+      await d.db.endTrip(id, 'owner');
+      return json(200, { ok: true });
+    }
+
     if (m === 'POST' && p[2] === 'replay') {
       if (!owner) return json(403, { error: 'not your trip' });
       if (!d.onReplay) return json(501, { error: 'replay not available' });
+      const o = (await ownerOf(r, d))!;
+      if (!o.admin) {
+        const since = d.now().getTime() - REPLAY_COOLDOWN_MS;
+        const running = (await d.db.listActiveTrips()).some(t => t.ownerId === o.id && t.mode === 'replay' && t.status === 'ACTIVE' && Date.parse(t.replayStartedAt ?? '') > since);
+        if (running) return json(429, { error: 'One replay at a time. Wait for the current one to finish.' });
+      }
       return json(202, await d.onReplay(id));
     }
   }
@@ -214,7 +232,7 @@ async function realDeps(): Promise<ApiDeps> {
       const raw = (r.Routes![0].Legs ?? []).flatMap(l => (l.Geometry?.LineString ?? []) as [number, number][]);
       return { line: raw.filter((_, i) => i % 10 === 0 || i === raw.length - 1), minutes: Math.round(r.Routes![0].Summary!.Duration! / 60) };
     },
-    db: { putItem: db.putItem, getItem: db.getItem, update: db.update, listActiveTrips: db.listActiveTrips, recentScans: db.recentScans,
+    db: { putItem: db.putItem, getItem: db.getItem, update: db.update, listActiveTrips: db.listActiveTrips, recentScans: db.recentScans, endTrip: db.endTrip,
       recentAlerts: db.recentAlerts, recentPositions: db.recentPositions,
       putPosition: (id, p) => db.putItem({ pk: `TRIP#${id}`, sk: `POS#${p.at}`, ...p, ttl: Math.floor(Date.now() / 1000) + 3 * 86400 }) },
     tracker: { update: (id, p) => loc.send(new BatchUpdateDevicePositionCommand({ TrackerName: process.env.TRACKER!, Updates: [{ DeviceId: id, Position: [p.lon, p.lat], SampleTime: new Date(p.at) }] })) },
