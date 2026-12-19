@@ -8,7 +8,10 @@ async function privateKey() {
 }
 export async function sendPush(subs: any[], payload: Record<string, unknown>) {
   const pub = process.env.VAPID_PUBLIC; if (!pub) return;
-  const wp = (await import('web-push')).default;
+  // web-push is CommonJS: in the ESM Lambda bundle the exports may arrive as the namespace itself, not `.default`.
+  const m: any = await import('web-push'), wp = m.default?.setVapidDetails ? m.default : m;
   wp.setVapidDetails('mailto:noreply@kohra-saathi.app', pub, await privateKey());
-  await Promise.allSettled(subs.map(s => wp.sendNotification(s, JSON.stringify(payload), { TTL: 600, urgency: 'high' })));
+  const res = await Promise.allSettled(subs.map(s => wp.sendNotification(s, JSON.stringify(payload), { TTL: 600, urgency: 'high' })));
+  res.forEach(r => r.status === 'rejected' && console.warn(JSON.stringify({ msg: 'push send failed', err: String(r.reason?.statusCode ?? r.reason) })));
+  return res.filter(r => r.status === 'fulfilled').length;
 }
