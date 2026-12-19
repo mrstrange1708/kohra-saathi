@@ -38,6 +38,8 @@ button { font: inherit; cursor: pointer; }
 .status h1 { margin: 0; font-size: clamp(44px, 13vw, 88px); line-height: 1.1; font-weight: 800; letter-spacing: -.01em; overflow-wrap: break-word; hyphens: auto; }
 /* Long-word scripts (Tamil, Malayalam, Kannada, Telugu) need a smaller headline to fit a 360 px phone. */
 .drive:is(:lang(ta), :lang(ml), :lang(kn), :lang(te)) .status h1 { font-size: clamp(32px, 9vw, 72px); letter-spacing: 0; }
+/* WAITING is a sentence, not a word: sentence-sized so no word is ever split mid-letter. */
+.drive.state-WAITING .status h1 { font-size: clamp(28px, 7.5vw, 56px); overflow-wrap: normal; }
 .status .where { margin: 0; font-size: clamp(26px, 7vw, 44px); font-weight: 600; }
 .status .vis { margin: 0; font-size: 20px; font-weight: 600; opacity: .9; }
 .status .vis em { font-style: normal; font-weight: 400; padding: 2px 8px; margin-left: 6px; border-radius: 6px; background: rgba(0,0,0,.16); font-size: 15px; }
