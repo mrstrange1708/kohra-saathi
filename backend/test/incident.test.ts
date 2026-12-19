@@ -175,7 +175,8 @@ test('execution TIMED_OUT/ABORTED with no Catch: incident closed and alerts re-e
   const { onExecutionEnded } = await import('../src/lib/incident.js');
   const d = deps();
   const { incidentId } = await steps({ step: 'create', ...base } as any, d);
-  await onExecutionEnded({ status: 'TIMED_OUT', input: JSON.stringify({ tripId: 't1' }) }, d);
+  await d.update('TRIP#t1', 'META', { activeExecution: 't1-111' });
+  await onExecutionEnded({ status: 'TIMED_OUT', name: 't1-111', input: JSON.stringify({ tripId: 't1' }) }, d);
   expect(d.items.get('TRIP#t1|META').activeIncidentId).toBeNull();
   expect(d.items.get(`TRIP#t1|INC#${incidentId}`).state).toBe('CLOSED');
   expect(d.geofence.remove).toHaveBeenCalledWith(incidentId);
@@ -185,4 +186,13 @@ test('execution SUCCEEDED, or nothing active: no-op', async () => {
   const d = deps();
   expect(await onExecutionEnded({ status: 'SUCCEEDED', input: JSON.stringify({ tripId: 't1' }) }, d)).toMatchObject({ ignored: true });
   expect(await onExecutionEnded({ status: 'ABORTED', input: JSON.stringify({ tripId: 't1' }) }, d)).toMatchObject({ ignored: true });
+});
+
+test('an ended execution that is not the trip\'s current one never aborts the new incident', async () => {
+  const { onExecutionEnded } = await import('../src/lib/incident.js');
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await d.update('TRIP#t1', 'META', { activeExecution: 't1-222' });
+  expect(await onExecutionEnded({ status: 'TIMED_OUT', name: 't1-111', input: JSON.stringify({ tripId: 't1' }) }, d)).toMatchObject({ ignored: true });
+  expect(d.items.get('TRIP#t1|META').activeIncidentId).toBe(incidentId);
 });

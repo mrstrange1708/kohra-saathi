@@ -15,16 +15,16 @@ export async function claimAndStart(claim: () => Promise<boolean>, start: () => 
 export async function startIncident(trip: TripMeta & { timers?: Record<string, number> }, hazard: Hazard, driverKm: number, nowIso: string) {
   const [{ SFNClient, StartExecutionCommand }, { UpdateCommand }, { ConditionalCheckFailedException }] =
     await Promise.all([import('@aws-sdk/client-sfn'), import('@aws-sdk/lib-dynamodb'), import('@aws-sdk/client-dynamodb')]);
-  const Key = { pk: `TRIP#${trip.tripId}`, sk: 'META' }, TableName = process.env.TABLE!;
+  const Key = { pk: `TRIP#${trip.tripId}`, sk: 'META' }, TableName = process.env.TABLE!, name = `${trip.tripId}-${Date.now()}`;
   return claimAndStart(
     async () => {
       try {
-        await doc.send(new UpdateCommand({ TableName, Key, UpdateExpression: 'SET activeIncidentId = :s',
-          ConditionExpression: 'attribute_not_exists(activeIncidentId) OR activeIncidentId = :null', ExpressionAttributeValues: { ':s': 'starting', ':null': null } }));
+        await doc.send(new UpdateCommand({ TableName, Key, UpdateExpression: 'SET activeIncidentId = :s, activeExecution = :n',
+          ConditionExpression: 'attribute_not_exists(activeIncidentId) OR activeIncidentId = :null', ExpressionAttributeValues: { ':s': 'starting', ':n': name, ':null': null } }));
         return true;
       } catch (e) { if (e instanceof ConditionalCheckFailedException) return false; throw e; }
     },
-    () => new SFNClient({}).send(new StartExecutionCommand({ stateMachineArn: process.env.STATE_MACHINE_ARN!, name: `${trip.tripId}-${Date.now()}`,
+    () => new SFNClient({}).send(new StartExecutionCommand({ stateMachineArn: process.env.STATE_MACHINE_ARN!, name,
       input: JSON.stringify({ tripId: trip.tripId, hazard, driverKm, nowIso, timers: trip.timers }) })),
     () => update(Key.pk, Key.sk, { activeIncidentId: null }),
   );

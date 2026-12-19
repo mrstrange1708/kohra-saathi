@@ -160,11 +160,12 @@ export async function approve(tripId: string, incidentId: string, d: IncidentDep
 }
 
 /** EventBridge "Step Functions Execution Status Change": a timeout/abort skips the state machine's Catch, so re-run `abort` here. Idempotent. */
-export async function onExecutionEnded(detail: { status: string; input?: string }, d: IncidentDeps) {
-  if (!['TIMED_OUT', 'ABORTED', 'FAILED'].includes(detail.status)) return { ignored: true };
+export async function onExecutionEnded(detail: { status: string; name?: string; input?: string }, d: IncidentDeps) {
+  if (!['TIMED_OUT', 'ABORTED'].includes(detail.status)) return { ignored: true }; // FAILED already ran Catch -> abort
   const tripId = JSON.parse(detail.input ?? '{}').tripId as string | undefined;
   const trip = tripId ? await d.getItem(`TRIP#${tripId}`, 'META') : undefined;
-  if (!tripId || !trip?.activeIncidentId) return { ignored: true };
+  // Only the trip's current execution: a late event for an older one must never abort a newer incident.
+  if (!tripId || !trip?.activeIncidentId || !detail.name || trip.activeExecution !== detail.name) return { ignored: true };
   const incidentId = trip.activeIncidentId === 'starting' ? undefined : trip.activeIncidentId;
   await steps({ step: 'abort', tripId, incidentId } as StepInput, d);
   return { aborted: incidentId ?? 'starting' };

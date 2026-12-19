@@ -189,8 +189,8 @@ export function onSubscribe(ctx) {
     steps.grantInvoke(machine);
     // A 24 h execution timeout (or a manual abort) skips the state machine's Catch: re-enable alerts for that trip.
     new events.Rule(this, 'IncidentEnded', {
-      ruleName: 'kohra-incident-ended', description: 'Incident execution timed out, aborted or failed: close it and re-enable fog alerts',
-      eventPattern: { source: ['aws.states'], detailType: ['Step Functions Execution Status Change'], detail: { status: ['TIMED_OUT', 'ABORTED', 'FAILED'], stateMachineArn: [machine.stateMachineArn] } },
+      ruleName: 'kohra-incident-ended', description: 'Incident execution timed out or was aborted (Catch skipped): close it and re-enable fog alerts',
+      eventPattern: { source: ['aws.states'], detailType: ['Step Functions Execution Status Change'], detail: { status: ['TIMED_OUT', 'ABORTED'], stateMachineArn: [machine.stateMachineArn] } },
       targets: [new evTargets.LambdaFunction(geoEvent)],
     });
     new events.Rule(this, 'GeofenceEnter', {
