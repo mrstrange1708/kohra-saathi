@@ -17,7 +17,8 @@ const GO_HOLD_MS = 20 * 60e3;
 
 export function driverView(x: { segments: Segment[]; km: number; incident?: any; now?: number }): DriverView {
   const inc = x.incident;
-  if (inc && ['ALERTED', 'AWAITING_STOP'].includes(inc.state)) {
+  // The stop is chosen a moment after the alert; until then the fog view stands, never a premature "pull over".
+  if (inc?.stop && ['ALERTED', 'AWAITING_STOP'].includes(inc.state)) {
     const named = inc.stop?.kind && inc.stop.kind !== 'NONE';
     return { kind: 'STOP', stopName: named ? inc.stop.name : undefined, stopKm: named ? Math.max(0, Math.round(inc.stop.km - x.km)) : undefined, visM: inc.hazard?.fused?.visM, fog: 0.4 };
   }

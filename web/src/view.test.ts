@@ -34,3 +34,5 @@ test('GO stays on screen for 20 trip-minutes after the fog lifts, even once the 
 });
 test('STOP says how far the stop is, so the headline can say "stop ahead" until he is close', () =>
   expect(driverView({ segments: fog(6, 'DENSE', 120) as any, km: 2, incident: { state: 'ALERTED', stop: { name: 'Dhaba', km: 19, kind: 'PLACES' } } })).toMatchObject({ kind: 'STOP', stopKm: 17 }));
+test('incident alerted but safe stop not chosen yet: keep showing the fog, never a premature "pull over"', () =>
+  expect(driverView({ segments: fog(6, 'DENSE', 120) as any, km: 2, incident: { state: 'ALERTED' } }).kind).toBe('FOG'));
