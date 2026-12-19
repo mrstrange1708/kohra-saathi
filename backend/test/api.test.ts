@@ -237,7 +237,7 @@ test('sign-up abuse limits: a Cognito owner gets at most 3 active trips and one 
   expect((await mk({ 'x-owner-key': 'owner-secret' })).statusCode).toBe(201);
   const ids = [...d.items.values()].filter(i => i.sk === 'META' && i.ownerId === 'user-a').map(i => i.tripId);
   expect((await route(req('POST', `/trips/${ids[0]}/replay`, {}, a), d)).statusCode).toBe(202);
-  await d.db.update(`TRIP#${ids[0]}`, 'META', { mode: 'replay', replayStartedAt: d.now().toISOString() });
+  await d.db.update(`TRIP#${ids[0]}`, 'META', { mode: 'replay', replayRun: 'r1', replayStartedAt: d.now().toISOString() });
   expect((await route(req('POST', `/trips/${ids[1]}/replay`, {}, a), d)).statusCode).toBe(429);
 });
 
@@ -248,4 +248,18 @@ test('owner can end their own trip (frees a slot, driver link stops working); ot
   expect((await route(req('POST', `/trips/${tripId}/end`, {}, { authorization: 'Bearer jwt-b' }), d)).statusCode).toBe(403);
   expect((await route(req('POST', `/trips/${tripId}/end`, {}, { authorization: 'Bearer jwt-a' }), d)).statusCode).toBe(200);
   expect(d.db.endTrip).toHaveBeenCalledWith(tripId, 'owner');
+});
+
+test('an ended (or finished) trip cannot be replayed back to life; a running replay blocks another regardless of time', async () => {
+  const d = fake({ verifyOwnerToken: async () => 'user-a' });
+  d.onReplay = vi.fn(async () => ({ ok: true }));
+  d.db.endTrip = vi.fn(async (id: string) => { await d.db.update(`TRIP#${id}`, 'META', { status: 'ENDED' }); });
+  const a = { authorization: 'Bearer jwt-a' };
+  const id1 = JSON.parse((await route(req('POST', '/trips', tripBody, a), d)).body!).tripId;
+  await route(req('POST', `/trips/${id1}/end`, {}, a), d);
+  expect((await route(req('POST', `/trips/${id1}/replay`, {}, a), d)).statusCode).toBe(409);
+  const id2 = JSON.parse((await route(req('POST', '/trips', tripBody, a), d)).body!).tripId;
+  const id3 = JSON.parse((await route(req('POST', '/trips', tripBody, a), d)).body!).tripId;
+  await d.db.update(`TRIP#${id2}`, 'META', { mode: 'replay', replayRun: 'r1', replayStartedAt: '2026-01-01T00:00:00Z' }); // old timestamp, still running
+  expect((await route(req('POST', `/trips/${id3}/replay`, {}, a), d)).statusCode).toBe(429);
 });

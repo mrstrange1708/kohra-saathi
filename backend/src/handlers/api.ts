@@ -52,7 +52,8 @@ async function ownerOf(r: Req, d: ApiDeps): Promise<Owner | undefined> {
   if (bearer) { const sub = d.verifyOwnerToken && await d.verifyOwnerToken(bearer).catch(() => undefined); return sub ? { id: sub, admin: false } : undefined; }
   const k = r.headers['x-owner-key']; return k && same(k, await d.ownerKey()) ? { id: 'admin', admin: true } : undefined;
 }
-const MAX_ACTIVE_TRIPS = 3, REPLAY_COOLDOWN_MS = 10 * 60e3;
+// ponytail: caps are read-then-write, so a burst of parallel requests can exceed them by one or two (stage throttle bounds it); a per-owner conditional counter if that matters.
+const MAX_ACTIVE_TRIPS = 3;
 const owns = (o: Owner | undefined, trip: any) => !!o && (o.admin || trip?.ownerId === o.id);
 const isDriver = (r: Req, trip: any) => trip?.status === 'ACTIVE' && !!r.query.t && !!trip.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/];
@@ -174,12 +175,11 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     if (m === 'POST' && p[2] === 'replay') {
       if (!owner) return json(403, { error: 'not your trip' });
       if (!d.onReplay) return json(501, { error: 'replay not available' });
+      // Only a fresh trip can be replayed: an ended or finished one must not come back to life outside the trip cap.
+      if (trip.status !== 'ACTIVE' || trip.replayRun) return json(409, { error: 'This trip already ran. Start a new replay.' });
       const o = (await ownerOf(r, d))!;
-      if (!o.admin) {
-        const since = d.now().getTime() - REPLAY_COOLDOWN_MS;
-        const running = (await d.db.listActiveTrips()).some(t => t.ownerId === o.id && t.mode === 'replay' && t.status === 'ACTIVE' && Date.parse(t.replayStartedAt ?? '') > since);
-        if (running) return json(429, { error: 'One replay at a time. Wait for the current one to finish.' });
-      }
+      if (!o.admin && (await d.db.listActiveTrips()).some(t => t.ownerId === o.id && t.mode === 'replay' && t.status === 'ACTIVE' && t.replayRun))
+        return json(429, { error: 'One replay at a time. Wait for the current one to finish, or end it.' });
       return json(202, await d.onReplay(id));
     }
   }
