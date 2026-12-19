@@ -18,6 +18,7 @@ test('template summary when no model is available', async () => {
   expect(r.text).toContain('Shri Ganga Yatri Dhaba');
   expect(r.text).toContain('23:10'); // 17:40Z stop in IST
   expect(r.text).toContain('120 m');
+  expect(r.text).toContain('was warned of fog at km 115 (visibility 120 m).'); // where the fog was, not where he was
 });
 test('Bedrock text is used when every number checks out', async () => {
   const llm = vi.fn(async () => 'Sukhwinder parked at Shri Ganga Yatri Dhaba at 23:10 because of 120 m fog and moved again at 05:40.');

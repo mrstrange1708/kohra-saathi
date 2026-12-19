@@ -18,7 +18,7 @@ export async function summarize(inc: any, trip: any, llm?: Llm): Promise<{ text:
   const waitH = rawH !== undefined && rawH > 0 ? rawH : undefined;
 
   const text = [
-    `${trip.driverName} was warned of fog${vis !== undefined ? ` (${vis} m)` : ''}${inc.hazardKm ? ` at km ${inc.hazardKm}` : ''}.`,
+    `${trip.driverName} was warned of fog${inc.hazardKm ? ` at km ${inc.hazardKm}` : ''}${vis !== undefined ? ` (visibility ${vis} m)` : ''}.`,
     when('OWNER_APPROVED') ? `You allowed the stop.` : when('OWNER_SILENT') ? `You did not answer, so he was told to stop anyway.` : '',
     stopped ? `He parked${stop ? ` at ${stop}` : ' off the road'} at ${ist(stopped.at)}.` : '',
     resumed ? `He moved again at ${ist(resumed.at)}${resumed.vis ? ` when visibility reached ${resumed.vis} m` : ''}${waitH ? `, after ${waitH} h` : ''}.` : '',
