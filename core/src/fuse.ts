@@ -15,7 +15,6 @@ export function fuse(i: FuseInput): Fused {
   else if (i.modelVisM !== undefined) out = { category: classify(i.modelVisM), visM: i.modelVisM, source: 'ESTIMATE', tags: [] };
   else out = { category: 'UNKNOWN', source: 'NONE', tags: [] };
 
-  const raiseTo = (c: Category) => { if (severity(out.category) < severity(c)) out.category = c; };
   // IMD: one colour per district per day. It never overrides a measurement and is ignored in daylight (fog is a night/morning hazard).
   if ((i.imdColor === 1 || i.imdColor === 2) && out.source !== 'MEASURED' && i.isNight !== false) {
     const c: Category = i.imdColor === 1 ? 'DENSE' : 'MODERATE';
@@ -23,6 +22,10 @@ export function fuse(i: FuseInput): Fused {
     if (severity(out.category) < severity(c)) out = { category: c, source: 'OFFICIAL', tags: out.tags }; // drop the model number it contradicts
   }
   const p = i.physics;
-  if (p && p.isNight && p.rh >= 97 && p.tC - p.tdC < 1.5 && p.windKmh < 8) { raiseTo('MODERATE'); out.tags.push('RISK'); }
+  if (p && p.isNight && p.rh >= 97 && p.tC - p.tdC < 1.5 && p.windKmh < 8) {
+    out.tags.push('RISK');
+    // Fog is forming: a clear-air number from before it formed would contradict the warning, so drop it (it becomes an estimate).
+    if (severity(out.category) < severity('MODERATE')) out = { category: 'MODERATE', source: 'ESTIMATE', tags: out.tags };
+  }
   return out;
 }

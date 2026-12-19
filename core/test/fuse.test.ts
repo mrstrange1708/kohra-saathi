@@ -22,6 +22,13 @@ test('IMD never de-escalates', () =>
 test('physics fog risk escalates to MODERATE', () =>
   expect(fuse({ now, modelVisM: 3000, physics: { rh: 98, tC: 8, tdC: 7.2, windKmh: 4, isNight: true } }))
     .toMatchObject({ category: 'MODERATE', tags: ['RISK'] }));
+test('physics risk that raises the category drops the clear-air number it contradicts (QA: MODERATE at 7760 m)', () => {
+  const f = fuse({ now, modelVisM: 7760, physics: { rh: 98, tC: 8, tdC: 7.2, windKmh: 4, isNight: true } });
+  expect(f).toMatchObject({ category: 'MODERATE', source: 'ESTIMATE', tags: ['RISK'] });
+  expect(f.visM).toBeUndefined();
+});
+test('physics risk below an already-worse category leaves the number alone', () =>
+  expect(fuse({ now, modelVisM: 120, physics: { rh: 98, tC: 8, tdC: 7.2, windKmh: 4, isNight: true } })).toMatchObject({ category: 'DENSE', visM: 120 }));
 test('physics in daytime does not escalate', () =>
   expect(fuse({ now, modelVisM: 3000, physics: { rh: 98, tC: 8, tdC: 7.2, windKmh: 4, isNight: false } }).category).toBe('CLEAR'));
 test('no inputs -> UNKNOWN / NONE', () =>
