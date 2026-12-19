@@ -67,3 +67,27 @@ test('IMD down -> scan still completes without the official layer', async () => 
   await expect(scanTrip(trip, d)).resolves.toBeDefined();
   expect(d.saved[0].fused[0].fused.tags ?? []).not.toContain('OFFICIAL');
 });
+
+const vilk50: Metar = { icao: 'VILK', lat: 26.76, lon: 80.88, visM: 50, obsTime: '2026-12-18T20:30:00Z' };
+test('before the planned departure with no GPS: scan is saved but nobody is alerted at the depot', async () => {
+  const d = deps({ weather: { getModel: async () => new Map(), getMetars: async () => [vilk50] } });
+  const res = await scanTrip({ ...trip, departAt: '2026-12-18T23:00:00Z' }, d);
+  expect(d.saved).toHaveLength(1);
+  expect(res.hazard).toBeUndefined();
+  expect(d.startIncident).not.toHaveBeenCalled();
+  expect(d.headsUp).not.toHaveBeenCalled();
+});
+test('a truck within 2 km of the destination ends the trip (no more scans, no incidents)', async () => {
+  const endTrip = vi.fn(async () => {});
+  const d = deps({ endTrip, latestPosition: async () => ({ lat: 26.76, lon: 80.87 }), weather: { getModel: async () => new Map(), getMetars: async () => [vilk50] } });
+  await scanTrip(trip, d);
+  expect(endTrip).toHaveBeenCalledWith('t1', 'arrived');
+  expect(d.startIncident).not.toHaveBeenCalled();
+});
+test('a live trip a day past its expected end is ended', async () => {
+  const endTrip = vi.fn(async () => {});
+  const d = deps({ endTrip });
+  await scanTrip({ ...trip, createdAt: '2026-12-17T12:00:00Z', routeMinutes: 90 }, d);
+  expect(endTrip).toHaveBeenCalledWith('t1', 'expired');
+  expect(d.saved).toHaveLength(0);
+});

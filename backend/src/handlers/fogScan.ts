@@ -4,7 +4,8 @@ import { getMetars } from '../lib/aviationweather.js';
 import { getImd } from '../lib/imd.js';
 
 export interface TripMeta { tripId: string; mode: 'live' | 'replay'; status: string; driverName: string; ownerName: string; lang: string;
-  replayStart?: string; replayStartedAt?: string; speed?: number; headsUpSegs?: number[]; activeIncidentId?: string }
+  replayStart?: string; replayStartedAt?: string; speed?: number; headsUpSegs?: number[]; activeIncidentId?: string;
+  departAt?: string; createdAt?: string; routeMinutes?: number }
 
 export interface ScanDeps {
   now: () => Date;
@@ -20,14 +21,22 @@ export interface ScanDeps {
   startIncident: (trip: TripMeta, hazard: Hazard, driverKm: number, nowIso: string) => Promise<unknown>;
   headsUp: (trip: TripMeta, hazard: Hazard) => Promise<unknown>;
   putObs: (at: string, points: unknown[]) => Promise<unknown>;
+  /** Stop scanning a live trip: it arrived, or is long overdue. */
+  endTrip?: (tripId: string, why: 'arrived' | 'expired') => Promise<unknown>;
 }
 
 const settle = async <X>(p: Promise<X>, fallback: X, what: string) => {
   try { return await p; } catch (e) { console.warn(JSON.stringify({ msg: 'source failed', what, err: String(e) })); return fallback; }
 };
 
+const ARRIVED_KM = 2, EXPIRE_AFTER_MS = 24 * 3600e3;
+
 export async function scanTrip(trip: TripMeta, d: ScanDeps) {
   const nowIso = tripNow(trip, d.now()).toISOString();
+  if (trip.mode === 'live' && trip.createdAt && d.endTrip
+    && Date.parse(nowIso) > Date.parse(trip.createdAt) + (trip.routeMinutes ?? 0) * 60e3 + EXPIRE_AFTER_MS) {
+    await d.endTrip(trip.tripId, 'expired'); return { nowIso, ended: 'expired' as const };
+  }
   const segs = await d.getSegments(trip.tripId);
   let src, imd;
   if (trip.mode === 'replay' && d.replaySource) src = await d.replaySource(trip, nowIso);
@@ -39,6 +48,11 @@ export async function scanTrip(trip: TripMeta, d: ScanDeps) {
   await d.putScan(trip.tripId, nowIso, fused);
   const pos = await d.latestPosition(trip.tripId);
   const driverKm = pos ? positionKm(fused, pos) : 0;
+  // Not left yet (no GPS, before the planned departure): show the owner the forecast, but don't alert anyone at the depot.
+  if (!pos && trip.departAt && Date.parse(trip.departAt) > Date.parse(nowIso)) return { nowIso, driverKm, hazard: undefined };
+  if (trip.mode === 'live' && pos && d.endTrip && !trip.activeIncidentId && driverKm >= (fused.at(-1)?.km ?? Infinity) - ARRIVED_KM) {
+    await d.endTrip(trip.tripId, 'arrived'); return { nowIso, driverKm, hazard: undefined, ended: 'arrived' as const };
+  }
   const hazard = hazardAhead(fused, driverKm);
   if (hazard?.kind === 'INCIDENT' && !(await d.getActiveIncident(trip.tripId))) await d.startIncident(trip, hazard, driverKm, nowIso);
   else if (hazard?.kind === 'HEADS_UP' && !trip.headsUpSegs?.includes(hazard.segIdx)) await d.headsUp(trip, hazard);
@@ -73,6 +87,7 @@ export async function handler(e: { tripId?: string } = {}) {
   const deps: ScanDeps = {
     now: () => new Date(), getSegments: db.getSegments, latestPosition: db.latestPosition, getActiveIncident: db.getActiveIncident,
     putScan: db.putScan, putObs: db.putObs, weather: { getModel, getMetars: () => getMetars(), getImd }, startIncident, headsUp,
+    endTrip: db.endTrip,
   };
   if (e.tripId) { const t = await db.getTrip(e.tripId); return t ? scanTrip(t as TripMeta, deps) : { error: 'no trip' }; }
   const trips = await db.listActiveTrips();

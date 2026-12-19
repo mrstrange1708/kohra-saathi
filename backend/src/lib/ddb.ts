@@ -24,6 +24,10 @@ export const listActiveTrips = async () => (await doc.send(new QueryCommand({ Ta
   KeyConditionExpression: 'gsi1pk = :a', ExpressionAttributeValues: { ':a': 'TRIP#ACTIVE' } }))).Items ?? [];
 export const getSegments = async (id: string) => ((await getItem(`TRIP#${id}`, 'ROUTE'))?.segs ?? []) as Segment[];
 export const latestPosition = async (id: string) => (await query(`TRIP#${id}`, 'POS#', 1, true))[0] as { lat: number; lon: number; speedKmh: number; at: string } | undefined;
+/** Ending a trip drops it from the active-trips index (REMOVE the GSI key; SET to null would be rejected). */
+export const endTrip = (id: string, why: string) => doc.send(new UpdateCommand({ TableName: T(), Key: { pk: `TRIP#${id}`, sk: 'META' },
+  UpdateExpression: 'SET #s = :s, endedWhy = :w, endedAt = :t REMOVE gsi1pk', ExpressionAttributeNames: { '#s': 'status' },
+  ExpressionAttributeValues: { ':s': 'ENDED', ':w': why, ':t': new Date().toISOString() } }));
 export const recentPositions = (id: string, n: number) => query(`TRIP#${id}`, 'POS#', n, true);
 /** Truthy while an incident is starting or running, so two scans can't start two workflows. */
 export const getActiveIncident = async (id: string) => {
