@@ -14,7 +14,7 @@ export interface IncidentDeps {
   claimEvent: (id: string) => Promise<boolean>;
   getSegments: (tripId: string) => Promise<Segment[]>;
   recentScans: (tripId: string, n?: number) => Promise<Segment[][]>;
-  latestPosition: (tripId: string) => Promise<{ lat: number; lon: number } | undefined>;
+  latestPosition: (tripId: string) => Promise<{ lat: number; lon: number; speedKmh?: number | null } | undefined>;
   places: (points: { lat: number; lon: number }[]) => Promise<Place[]>;
   curatedStops: Place[];
   geofence: { put: (id: string, c: { lat: number; lon: number; radiusM: number }) => Promise<unknown>; remove: (id: string) => Promise<unknown> };
@@ -39,6 +39,7 @@ export function pickStop(segs: Segment[], driverKm: number, hazardKm: number, pl
 }
 
 /** Timeline clock: wall time for live trips, the recorded night's clock for replays (so a 6 h wait reads as 6 h). */
+const ENTER_MAX_KMH = 30;
 const at = (d: IncidentDeps, trip?: any) => (trip ? tripNow(trip, d.now()) : d.now()).toISOString();
 const key = (i: { tripId: string; incidentId?: string }) => [`TRIP#${i.tripId}`, `INC#${i.incidentId}`] as const;
 async function event(d: IncidentDeps, i: { tripId: string; incidentId?: string }, ev: Record<string, unknown>, set: Record<string, unknown> = {}) {
@@ -135,6 +136,13 @@ export async function onGeofenceEvent(ev: { id: string; detail: { EventType: str
   const k = { tripId: ev.detail.DeviceId, incidentId: ev.detail.GeofenceId };
   const inc = await d.getItem(...key(k));
   if (!inc || inc.state === 'CLOSED' || inc.stoppedAt) return { ignored: true };
+  // A truck turning into the dhaba is slowing down; one entering the 300 m circle at highway speed is driving past it.
+  // ponytail: speed threshold heuristic; a true "parked inside the fence" check would need a dwell timer here.
+  const pos = await d.latestPosition(k.tripId);
+  if (pos?.speedKmh == null || pos.speedKmh >= ENTER_MAX_KMH) {
+    await event(d, k, { event: 'PASSED_STOP', stop: inc.stop?.name, speedKmh: pos?.speedKmh ?? null });
+    return { passed: true };
+  }
   const stoppedAt = ev.detail.SampleTime ?? at(d);
   await event(d, k, { event: 'STOPPED', how: 'geofence', stop: inc.stop?.name }, { state: 'STOPPED', stoppedAt, stoppedHow: 'geofence', stopToken: null });
   if (inc.stopToken) await d.sfn.success(inc.stopToken, { stoppedAt, how: 'geofence' });

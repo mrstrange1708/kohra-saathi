@@ -14,7 +14,7 @@ const ist = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('en-IN', {
 const EVENT_TEXT: Record<string, string> = {
   ALERTED: 'Fog detected ahead', DRIVER_TOLD_TO_STOP: 'Driver told to stop', OWNER_ASKED: 'Asked you for permission',
   OWNER_APPROVED: 'You allowed the stop', OWNER_SILENT: 'No answer from you; driver stopped anyway', STOPPED: 'Truck stopped',
-  ESCALATED: 'Driver had not stopped; reminded', RESUMED: 'Fog lifted, driver moving again', CLOSED: 'Incident closed',
+  ESCALATED: 'Driver had not stopped; reminded', RESUMED: 'Fog lifted, driver moving again', PASSED_STOP: 'Drove past the safe stop without stopping', CLOSED: 'Incident closed',
 };
 const CAT_TEXT: Record<string, string> = { CLEAR: 'Clear', SHALLOW: 'Shallow fog', MODERATE: 'Moderate fog', DENSE: 'Dense fog', VERY_DENSE: 'Very dense fog', UNKNOWN: 'No data' };
 

@@ -52,8 +52,9 @@ test('findStop falls back to NONE when Places and curated are empty', async () =
   expect(await steps({ step: 'findStop', ...base, incidentId } as any, d)).toMatchObject({ kind: 'NONE' });
 });
 
+const slowing = { latestPosition: async () => ({ lat: 28.7, lon: 77.2, speedKmh: 15 }) };
 test('duplicate geofence ENTER -> exactly one SendTaskSuccess', async () => {
-  const d = deps();
+  const d = deps(slowing);
   const { incidentId } = await steps({ step: 'create', ...base } as any, d);
   await d.update('TRIP#t1', `INC#${incidentId}`, { state: 'AWAITING_STOP', stopToken: 'tok' });
   const ev = { id: 'evt-1', detail: { EventType: 'ENTER', GeofenceId: incidentId, DeviceId: 't1', SampleTime: '2026-12-19T00:10:00Z' } };
@@ -63,7 +64,7 @@ test('duplicate geofence ENTER -> exactly one SendTaskSuccess', async () => {
 });
 
 test('ENTER before the stop token exists -> stoppedAt recorded, saveStopToken then succeeds immediately', async () => {
-  const d = deps();
+  const d = deps(slowing);
   const { incidentId } = await steps({ step: 'create', ...base } as any, d);
   await onGeofenceEvent({ id: 'e2', detail: { EventType: 'ENTER', GeofenceId: incidentId, DeviceId: 't1', SampleTime: '2026-12-19T00:01:00Z' } }, d);
   expect(d.sfn.success).not.toHaveBeenCalled();
@@ -150,4 +151,22 @@ test('official-only hazard: driver hears the IMD band and label, owner gets "und
   const driver = calls.find((c: any) => c.to === 'driver'), owner = calls.find((c: any) => c.to === 'owner');
   expect(driver.vars).toMatchObject({ vis: '200 ਤੋਂ ਘੱਟ', source: 'ਸਰਕਾਰੀ ਚੇਤਾਵਨੀ' }); // trip lang pa
   expect(owner.vars.vis).toBe('under 200');
+});
+
+test('ENTER at highway speed = drove past the stop: not STOPPED, owner can see it, no SendTaskSuccess', async () => {
+  const d = deps({ latestPosition: async () => ({ lat: 28.7, lon: 77.2, speedKmh: 75 }) });
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await d.update('TRIP#t1', `INC#${incidentId}`, { state: 'AWAITING_STOP', stopToken: 'tok' });
+  await onGeofenceEvent({ id: 'e3', detail: { EventType: 'ENTER', GeofenceId: incidentId, DeviceId: 't1' } }, d);
+  const inc = d.items.get(`TRIP#t1|INC#${incidentId}`);
+  expect(d.sfn.success).not.toHaveBeenCalled();
+  expect(inc.state).toBe('AWAITING_STOP');
+  expect(inc.timeline.at(-1)).toMatchObject({ event: 'PASSED_STOP' });
+});
+test('ENTER with unknown speed does not count as stopped', async () => {
+  const d = deps({ latestPosition: async () => ({ lat: 28.7, lon: 77.2, speedKmh: null }) as any });
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await d.update('TRIP#t1', `INC#${incidentId}`, { state: 'AWAITING_STOP', stopToken: 'tok' });
+  await onGeofenceEvent({ id: 'e4', detail: { EventType: 'ENTER', GeofenceId: incidentId, DeviceId: 't1' } }, d);
+  expect(d.sfn.success).not.toHaveBeenCalled();
 });
