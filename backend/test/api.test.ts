@@ -148,7 +148,7 @@ test('CORS preflight (OPTIONS) is always 204, even on owner-only paths', async (
 });
 
 test('a valid Cognito owner token works in place of the owner key; a bad one is 401', async () => {
-  const d = fake({ verifyOwnerToken: async t => t === 'good.jwt' });
+  const d = fake({ verifyOwnerToken: async t => (t === 'good.jwt' ? 'user-a' : undefined) });
   expect((await route(req('GET', '/trips', undefined, { authorization: 'Bearer good.jwt' }), d)).statusCode).toBe(200);
   expect((await route(req('GET', '/trips', undefined, { authorization: 'Bearer forged.jwt' }), d)).statusCode).toBe(401);
   expect((await route(req('GET', '/trips', undefined, { authorization: 'good.jwt' }), d)).statusCode).toBe(401); // no Bearer scheme
@@ -205,4 +205,22 @@ test('no GPS speed but parked in one place for 3+ min still counts as stopped', 
   await d.db.putItem({ pk: `TRIP#${id}`, sk: 'INC#i1', state: 'AWAITING_STOP', stopToken: 'tok-stop', timeline: [] });
   for (let k = 0; k < 15; k++) { await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2 }, {}, { t: token }), d); d.tick(15); }
   expect(d.sfn.success).toHaveBeenCalledTimes(1);
+});
+
+test('self sign-up is safe: each Cognito owner sees and controls only their own trips; the owner key sees all', async () => {
+  const d = fake({ verifyOwnerToken: async t => ({ 'jwt-a': 'user-a', 'jwt-b': 'user-b' } as Record<string, string>)[t] });
+  const as = (who: string) => ({ authorization: `Bearer jwt-${who}` });
+  const created = JSON.parse((await route(req('POST', '/trips', tripBody, as('a')), d)).body!);
+  const id = created.tripId;
+  const list = async (h: Record<string, string>) => JSON.parse((await route(req('GET', '/trips', undefined, h), d)).body!).map((t: any) => t.tripId);
+  expect(await list(as('a'))).toContain(id);
+  expect(await list(as('b'))).not.toContain(id);
+  expect(await list({ 'x-owner-key': 'owner-secret' })).toContain(id);
+  expect((await route(req('GET', `/trips/${id}`, undefined, as('b')), d)).statusCode).toBe(403);
+  expect((await route(req('POST', `/trips/${id}/replay`, {}, as('b')), d)).statusCode).toBe(403);
+  expect((await route(req('GET', `/trips/${id}`, undefined, as('a')), d)).statusCode).toBe(200);
+  d.onApprove = vi.fn(async () => ({ statusCode: 200, body: '{}' })) as any;
+  expect((await route(req('POST', '/incidents/i1/approve', {}, as('b'), { trip: id }), d)).statusCode).toBe(403);
+  expect(d.onApprove).not.toHaveBeenCalled();
+  expect((await route(req('POST', '/incidents/i1/approve', {}, as('a'), { trip: id }), d)).statusCode).toBe(200);
 });

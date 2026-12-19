@@ -97,9 +97,9 @@ export class KohraStack extends Stack {
     });
     http.addRoutes({ path: '/{proxy+}', methods: [apigw.HttpMethod.ANY], integration: new HttpLambdaIntegration('ApiInt', api) });
 
-    // ---- Owner sign-in: Cognito user pool, invite-only, code + PKCE from the dashboard ----
+    // ---- Owner accounts: Cognito user pool with self sign-up (email verified), code + PKCE from the dashboard ----
     const pool = new cognito.UserPool(this, 'Owners', {
-      userPoolName: 'kohra-owners', selfSignUpEnabled: false, signInAliases: { email: true }, autoVerify: { email: true },
+      userPoolName: 'kohra-owners', selfSignUpEnabled: true, /* owners create their own fleet account; each sees only their own trips */ signInAliases: { email: true }, autoVerify: { email: true },
       passwordPolicy: { minLength: 12 }, mfa: cognito.Mfa.OPTIONAL, mfaSecondFactor: { otp: true, sms: false },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY, removalPolicy: RemovalPolicy.DESTROY,
       userInvitation: { emailSubject: 'Kohra Saathi fleet dashboard invite', emailBody: 'Sign in to the Kohra Saathi fleet dashboard with {username} and temporary password {####}' },

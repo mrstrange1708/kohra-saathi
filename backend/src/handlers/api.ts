@@ -13,8 +13,8 @@ type LatLon = { lat: number; lon: number; label?: string };
 
 export interface ApiDeps {
   ownerKey: () => Promise<string>;
-  /** Cognito owner sign-in: true for a valid ID token from the fleet user pool. */
-  verifyOwnerToken?: (jwt: string) => Promise<boolean>;
+  /** Cognito owner sign-in: the user's `sub` for a valid ID token from the fleet user pool, else undefined. */
+  verifyOwnerToken?: (jwt: string) => Promise<string | undefined>;
   now: () => Date;
   webUrl: string;
   calcRoute: (from: LatLon, to: LatLon) => Promise<{ line: [number, number][]; minutes: number }>;
@@ -44,11 +44,14 @@ export const json = (statusCode: number, body: unknown): Res => ({ statusCode, h
 const sha = (s: string) => createHash('sha256').update(s).digest();
 const same = (a: string, b: string) => timingSafeEqual(sha(a), sha(b));
 
-async function isOwner(r: Req, d: ApiDeps) {
+/** Who is calling as an owner: a Cognito user (sees only their own trips) or the owner-key admin (sees all). */
+type Owner = { id: string; admin: boolean };
+async function ownerOf(r: Req, d: ApiDeps): Promise<Owner | undefined> {
   const bearer = /^Bearer (\S+)$/.exec(r.headers['authorization'] ?? '')?.[1];
-  if (bearer && d.verifyOwnerToken) return d.verifyOwnerToken(bearer).catch(() => false);
-  const k = r.headers['x-owner-key']; return !!k && same(k, await d.ownerKey());
+  if (bearer) { const sub = d.verifyOwnerToken && await d.verifyOwnerToken(bearer).catch(() => undefined); return sub ? { id: sub, admin: false } : undefined; }
+  const k = r.headers['x-owner-key']; return k && same(k, await d.ownerKey()) ? { id: 'admin', admin: true } : undefined;
 }
+const owns = (o: Owner | undefined, trip: any) => !!o && (o.admin || trip?.ownerId === o.id);
 const isDriver = (r: Req, trip: any) => trip?.status === 'ACTIVE' && !!r.query.t && !!trip.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/];
 const B64URL = /^[A-Za-z0-9_-]{1,200}$/;
@@ -73,8 +76,9 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     return { statusCode: 302, headers: { location: await d.presignAudio(`audio/${p[1]}`), 'cache-control': 'no-store' } };
 
   if (p[0] === 'trips' && p.length === 1) {
-    if (!(await isOwner(r, d))) return json(401, { error: 'owner key required' });
-    if (m === 'GET') return json(200, (await d.db.listActiveTrips()).map(publicTrip));
+    const o = await ownerOf(r, d);
+    if (!o) return json(401, { error: 'sign in required' });
+    if (m === 'GET') return json(200, (await d.db.listActiveTrips()).filter(t => owns(o, t)).map(publicTrip));
     if (m !== 'POST') return json(405, { error: 'method not allowed' });
     const b = body();
     const mode = b.mode === 'replay' && d.nightRoute ? 'replay' : 'live';
@@ -85,7 +89,7 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     const segs = segmentRoute(line, minutes);
     const tripId = randomUUID().slice(0, 8), token = randomBytes(24).toString('base64url');
     await d.db.putItem({ pk: `TRIP#${tripId}`, sk: 'ROUTE', line, minutes, segs });
-    await d.db.putItem({ pk: `TRIP#${tripId}`, sk: 'META', gsi1pk: 'TRIP#ACTIVE', gsi1sk: d.now().toISOString(), tripId, status: 'ACTIVE', mode,
+    await d.db.putItem({ pk: `TRIP#${tripId}`, sk: 'META', gsi1pk: 'TRIP#ACTIVE', gsi1sk: d.now().toISOString(), tripId, ownerId: o.id, status: 'ACTIVE', mode,
       driverName: b.driverName, ownerName: b.ownerName ?? 'Malik', lang: b.lang, from: b.from, to: b.to, departAt: b.departAt ?? d.now().toISOString(),
       routeMinutes: minutes, routeKm: Math.round(segs.at(-1)!.km), timers: mode === 'replay' ? REPLAY_TIMERS : LIVE_TIMERS,
       tokenHash: sha(token).toString('hex'), createdAt: d.now().toISOString() });
@@ -96,7 +100,7 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     const id = p[1], pk = `TRIP#${id}`;
     const trip = await d.db.getItem(pk, 'META');
     if (!trip) return json(404, { error: 'trip not found' });
-    const owner = await isOwner(r, d), driver = isDriver(r, trip);
+    const owner = owns(await ownerOf(r, d), trip), driver = isDriver(r, trip);
     if (!owner && !driver) return json(403, { error: 'forbidden' });
 
     if (m === 'GET' && p.length === 2) {
@@ -156,15 +160,17 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     }
 
     if (m === 'POST' && p[2] === 'replay') {
-      if (!owner) return json(401, { error: 'owner key required' });
+      if (!owner) return json(403, { error: 'not your trip' });
       if (!d.onReplay) return json(501, { error: 'replay not available' });
       return json(202, await d.onReplay(id));
     }
   }
 
   if (m === 'POST' && p[0] === 'incidents' && p[2] === 'approve' && d.onApprove) {
-    if (!(await isOwner(r, d))) return json(401, { error: 'owner key required' });
-    return d.onApprove(String(r.query.trip ?? ''), p[1]);
+    const o = await ownerOf(r, d), tripId = String(r.query.trip ?? '');
+    if (!o) return json(401, { error: 'sign in required' });
+    if (!owns(o, await d.db.getItem(`TRIP#${tripId}`, 'META'))) return json(403, { error: 'not your trip' });
+    return d.onApprove(tripId, p[1]);
   }
 
   return json(404, { error: 'not found' });
@@ -199,7 +205,7 @@ async function realDeps(): Promise<ApiDeps> {
     verifyOwnerToken: async jwt => {
       const { CognitoJwtVerifier } = await import('aws-jwt-verify');
       verifier ??= CognitoJwtVerifier.create({ userPoolId: process.env.USER_POOL_ID!, clientId: process.env.USER_POOL_CLIENT!, tokenUse: 'id' });
-      await verifier.verify(jwt); return true;
+      return String((await verifier.verify(jwt)).sub);
     },
     now: () => new Date(),
     webUrl: process.env.WEB_URL!,
