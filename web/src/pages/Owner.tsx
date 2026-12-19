@@ -11,7 +11,7 @@ import { NewTrip, ShareLink } from './NewTrip';
 
 const MAP_KEY = import.meta.env.VITE_MAP_KEY as string;
 const STYLE = `https://maps.geo.ap-south-1.amazonaws.com/v2/styles/Standard/descriptor?key=${MAP_KEY}&color-scheme=Light`;
-const ist = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '');
+const ist = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '');
 
 const EVENT_TEXT: Record<string, string> = {
   ALERTED: 'Fog detected ahead', DRIVER_TOLD_TO_STOP: 'Driver told to stop', OWNER_ASKED: 'Asked you for permission',
@@ -73,7 +73,7 @@ export default function Owner() {
       m.addLayer({ id: 'route-casing', type: 'line', source: 'route', paint: { 'line-color': '#0e1822', 'line-width': 9, 'line-opacity': .25 } });
       m.addLayer({ id: 'route', type: 'line', source: 'route', paint: { 'line-color': ['get', 'color'], 'line-width': 6 }, layout: { 'line-cap': 'round' } });
       m.addSource('points', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      m.addLayer({ id: 'stop', type: 'circle', source: 'points', filter: ['==', ['get', 'kind'], 'stop'], paint: { 'circle-radius': 9, 'circle-color': '#f7f6f1', 'circle-stroke-color': '#e1251b', 'circle-stroke-width': 4 } });
+      m.addLayer({ id: 'stop', type: 'circle', source: 'points', filter: ['==', ['get', 'kind'], 'stop'], paint: { 'circle-radius': 17, 'circle-color': 'rgba(247,246,241,.55)', 'circle-stroke-color': '#e1251b', 'circle-stroke-width': 4 } }); // wider than the truck dot, so a parked truck sits inside the ring
       m.addLayer({ id: 'truck', type: 'circle', source: 'points', filter: ['==', ['get', 'kind'], 'truck'], paint: { 'circle-radius': 10, 'circle-color': '#0e1822', 'circle-stroke-color': '#ffb400', 'circle-stroke-width': 4 } });
       setMapReady(true);
     });

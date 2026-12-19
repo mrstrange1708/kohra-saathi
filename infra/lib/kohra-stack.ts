@@ -106,13 +106,17 @@ export class KohraStack extends Stack {
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY, removalPolicy: RemovalPolicy.DESTROY,
       userInvitation: { emailSubject: 'Kohra Saathi fleet dashboard invite', emailBody: 'Sign in to the Kohra Saathi fleet dashboard with {username} and temporary password {####}' },
     });
-    const authDomain = pool.addDomain('OwnersDomain', { cognitoDomain: { domainPrefix: `kohra-saathi-${this.account}` } });
+    // Managed login (v2): the newer sign-up/sign-in pages instead of the classic hosted UI. Needs the Essentials plan (the pool's default).
+    const authDomain = pool.addDomain('OwnersDomain', { cognitoDomain: { domainPrefix: `kohra-saathi-${this.account}` }, managedLoginVersion: cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN });
     const ownerClient = pool.addClient('OwnerWeb', {
       userPoolClientName: 'kohra-owner-web', generateSecret: false, preventUserExistenceErrors: true, enableTokenRevocation: true,
       idTokenValidity: Duration.hours(1), accessTokenValidity: Duration.hours(1), refreshTokenValidity: Duration.days(1),
       oAuth: { flows: { authorizationCodeGrant: true }, scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
         callbackUrls: [`${webUrl}/owner`], logoutUrls: [`${webUrl}/owner`] },
     });
+    // A client with no branding style gets no managed login pages: give it Cognito's default style.
+    new cognito.CfnManagedLoginBranding(this, 'OwnerLoginBranding', { userPoolId: pool.userPoolId, clientId: ownerClient.userPoolClientId, useCognitoProvidedValues: true })
+      .node.addDependency(authDomain);
     api.addEnvironment('USER_POOL_ID', pool.userPoolId);
     api.addEnvironment('USER_POOL_CLIENT', ownerClient.userPoolClientId);
     // ---- Realtime: table stream -> Realtime Lambda -> AppSync Events channel /trips/{id}; browsers subscribe with a read-only key ----

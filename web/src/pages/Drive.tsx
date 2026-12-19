@@ -131,7 +131,7 @@ export default function Drive() {
         </div>
       )}
       <footer>
-        {data?.trip.mode === 'replay' && <span>{t(lang, 'replay')} · {data.trip.simNow ? new Date(data.trip.simNow).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : ''}</span>}
+        {data?.trip.mode === 'replay' && <span>{t(lang, 'replay')} · {data.trip.simNow ? new Date(data.trip.simNow).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''}</span>}
         {err === 'offline' && <span>{t(lang, 'offline')}</span>}
         <button className="lang" onClick={() => { store.set('kohra.lang', ''); setLang(null); }}>{LANGS.find(l => l.code === lang)?.native}</button>
       </footer>
