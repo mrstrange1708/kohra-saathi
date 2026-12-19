@@ -51,3 +51,12 @@ test('owner silent and the truck never stopped: no claim that he stopped', async
   expect(r.text).not.toMatch(/stopped anyway/);
   expect(r.text).toMatch(/told to stop/);
 });
+
+test('Bedrock blocked: one structured warning that names the fallback, never an error with a stack trace', async () => {
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {}), warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const e = Object.assign(new Error('Operation not allowed'), { name: 'ValidationException' });
+  expect(await summarize(inc, trip, async () => { throw e; })).toMatchObject({ by: 'template' });
+  expect(err).not.toHaveBeenCalled();
+  expect(JSON.parse(warn.mock.calls[0][0])).toEqual({ msg: 'bedrock unavailable; template summary used', err: 'ValidationException', detail: 'Operation not allowed' });
+  err.mockRestore(); warn.mockRestore();
+});
