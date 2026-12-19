@@ -1,7 +1,7 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { rtChannel } from '../lib/channel.js';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { haversineKm, segmentRoute, type Segment } from '@kohra/core';
+import { asLang, haversineKm, segmentRoute, type Segment } from '@kohra/core';
 
 export const LIVE_TIMERS = { ownerTimeoutSec: 180, stopTimeoutSec: 1800, stopDwellSec: 180, recoveryWaitSec: 600 };
 export const REPLAY_TIMERS = { ownerTimeoutSec: 30, stopTimeoutSec: 120, stopDwellSec: 10, recoveryWaitSec: 20 };
@@ -55,7 +55,7 @@ async function ownerOf(r: Req, d: ApiDeps): Promise<Owner | undefined> {
 // ponytail: caps are read-then-write, so a burst of parallel requests can exceed them by one or two (stage throttle bounds it); a per-owner conditional counter if that matters.
 const MAX_ACTIVE_TRIPS = 3;
 const owns = (o: Owner | undefined, trip: any) => !!o && (o.admin || trip?.ownerId === o.id);
-const isDriver = (r: Req, trip: any) => trip?.status === 'ACTIVE' && !!r.query.t && !!trip.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
+const isDriver = (r: Req, trip: any) => !!r.query.t && !!trip.tokenHash && same(sha(r.query.t).toString('hex'), trip.tokenHash);
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/];
 const B64URL = /^[A-Za-z0-9_-]{1,200}$/;
 function cleanSub(b: any): { endpoint: string; keys: { p256dh: string; auth: string } } | undefined {
@@ -91,6 +91,7 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     const night = mode === 'replay' ? await d.nightRoute!() : undefined;
     if (night) { b.from = night.from; b.to = night.to; }
     if (!b.from || !b.to || !b.driverName || !b.lang) return json(400, { error: 'from, to, driverName, lang required' });
+    if (asLang(b.lang) !== b.lang) return json(400, { error: 'unsupported language' });
     const { line, minutes } = night ?? await d.calcRoute(b.from, b.to);
     const segs = segmentRoute(line, minutes);
     const tripId = randomUUID().slice(0, 8), token = randomBytes(24).toString('base64url');
@@ -106,7 +107,9 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
     const id = p[1], pk = `TRIP#${id}`;
     const trip = await d.db.getItem(pk, 'META');
     if (!trip) return json(404, { error: 'trip not found' });
-    const owner = owns(await ownerOf(r, d), trip), driver = isDriver(r, trip);
+    // A finished trip stays readable by its driver ("trip finished"); every driver write needs a live trip.
+    const read = m === 'GET' && p.length === 2;
+    const owner = owns(await ownerOf(r, d), trip), driver = isDriver(r, trip) && (read || trip.status === 'ACTIVE');
     if (!owner && !driver) return json(403, { error: 'forbidden' });
 
     if (m === 'GET' && p.length === 2) {
@@ -162,6 +165,14 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
       await d.db.update(pk, `INC#${trip.activeIncidentId}`, { state: 'STOPPED', stopToken: null, stoppedAt: now, stoppedHow: how,
         timeline: [...(inc.timeline ?? []), { at: now, event: 'STOPPED', how }] });
       await d.sfn.success(inc.stopToken, { stoppedAt: now, how });
+      return json(200, { ok: true });
+    }
+
+    if (m === 'POST' && p[2] === 'lang') {
+      if (!driver) return json(403, { error: 'driver only' });
+      const lang = body().lang;
+      if (asLang(lang) !== lang) return json(400, { error: 'unsupported language' });
+      await d.db.update(pk, 'META', { lang });
       return json(200, { ok: true });
     }
 

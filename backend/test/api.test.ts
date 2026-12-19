@@ -97,10 +97,22 @@ test('push subscription: only https endpoints on known push services, stored as 
   expect(d.items.get(`TRIP#${id}|META`).pushSubs).toEqual([{ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'BPk_x-1', auth: 'aZ_9' } }]);
 });
 
-test('driver link stops working once the trip has ended', async () => {
+test('ended trip: the driver can still see it is finished, but can no longer write anything', async () => {
   const { d, id, token } = await created();
-  await d.db.update(`TRIP#${id}`, 'META', { status: 'DONE' });
-  expect((await route(req('GET', `/trips/${id}`, undefined, {}, { t: token }), d)).statusCode).toBe(403);
+  await d.db.update(`TRIP#${id}`, 'META', { status: 'ENDED' });
+  const r = await route(req('GET', `/trips/${id}`, undefined, {}, { t: token }), d);
+  expect(r.statusCode).toBe(200);
+  expect(JSON.parse(r.body!).trip.status).toBe('ENDED');
+  expect((await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2, speedKmh: 0 }, {}, { t: token }), d)).statusCode).toBe(403);
+  expect((await route(req('POST', `/trips/${id}/stopped`, {}, {}, { t: token }), d)).statusCode).toBe(403);
+  expect((await route(req('GET', `/trips/${id}`, undefined, {}, { t: 'wrong' }), d)).statusCode).toBe(403);
+});
+test('driver can change the trip language to any of the 10, nothing else', async () => {
+  const { d, id, token } = await created();
+  expect((await route(req('POST', `/trips/${id}/lang`, { lang: 'ta' }, {}, { t: token }), d)).statusCode).toBe(200);
+  expect(d.items.get(`TRIP#${id}|META`).lang).toBe('ta');
+  expect((await route(req('POST', `/trips/${id}/lang`, { lang: 'xx' }, {}, { t: token }), d)).statusCode).toBe(400);
+  expect((await route(req('POST', `/trips/${id}/lang`, { lang: 'hi' }), d)).statusCode).toBe(403);
 });
 
 test('moving truck never triggers a stop', async () => {
