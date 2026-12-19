@@ -3,6 +3,13 @@ import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import type { IncidentDeps } from './incident.js';
 import * as db from './ddb.js';
 
+/** A synchronous invoke that fails still returns 200 with FunctionError set: surface it so the state machine retries. */
+export function notifyResult(r: { FunctionError?: string; Payload?: Uint8Array }) {
+  const body = JSON.parse(Buffer.from(r.Payload ?? []).toString() || '{}');
+  if (r.FunctionError) throw new Error(`notify failed: ${body.errorType ?? r.FunctionError}: ${body.errorMessage ?? ''}`);
+  return body;
+}
+
 export async function realIncidentDeps(): Promise<IncidentDeps> {
   const [{ GeoPlacesClient, SearchNearbyCommand }, { LocationClient, PutGeofenceCommand, BatchDeleteGeofenceCommand }, { SFNClient, SendTaskSuccessCommand }, { LambdaClient, InvokeCommand }] =
     await Promise.all([import('@aws-sdk/client-geo-places'), import('@aws-sdk/client-location'), import('@aws-sdk/client-sfn'), import('@aws-sdk/client-lambda')]);
@@ -27,8 +34,7 @@ export async function realIncidentDeps(): Promise<IncidentDeps> {
     },
     sfn: { success: (token, output) => sfn.send(new SendTaskSuccessCommand({ taskToken: token, output: JSON.stringify(output) })) },
     notify: async e => {
-      const r = await lambda.send(new InvokeCommand({ FunctionName: process.env.NOTIFY_FN!, Payload: Buffer.from(JSON.stringify(e)) }));
-      return JSON.parse(Buffer.from(r.Payload ?? []).toString() || '{}');
+      return notifyResult(await lambda.send(new InvokeCommand({ FunctionName: process.env.NOTIFY_FN!, Payload: Buffer.from(JSON.stringify(e)) })));
     },
     summaryLlm: async prompt => {
       const { BedrockRuntimeClient, ConverseCommand } = await import('@aws-sdk/client-bedrock-runtime');
