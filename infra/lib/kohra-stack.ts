@@ -1,4 +1,4 @@
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Expiration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';
 import * as ddb from 'aws-cdk-lib/aws-dynamodb';
 import * as s3 from 'aws-cdk-lib/aws-s3';
@@ -117,7 +117,8 @@ export class KohraStack extends Stack {
     const events$ = new appsync.EventApi(this, 'Events', {
       apiName: 'kohra-events',
       authorizationConfig: {
-        authProviders: [{ authorizationType: appsync.AppSyncAuthorizationType.API_KEY }, { authorizationType: appsync.AppSyncAuthorizationType.IAM }],
+        // Subscribe-only key; CDK's default expiry is 7 days, which would silently stop realtime after a week.
+        authProviders: [{ authorizationType: appsync.AppSyncAuthorizationType.API_KEY, apiKeyConfig: { expires: Expiration.after(Duration.days(365)) } }, { authorizationType: appsync.AppSyncAuthorizationType.IAM }],
         connectionAuthModeTypes: [appsync.AppSyncAuthorizationType.API_KEY],
         defaultSubscribeAuthModeTypes: [appsync.AppSyncAuthorizationType.API_KEY],
         defaultPublishAuthModeTypes: [appsync.AppSyncAuthorizationType.IAM],
