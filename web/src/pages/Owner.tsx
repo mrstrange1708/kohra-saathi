@@ -7,6 +7,7 @@ import { enablePush } from '../push';
 import { api, HttpError, store } from '../api';
 import { COGNITO, finishSignIn, idToken, signIn, signOut, signOutLocal } from '../auth';
 import { CAT_COLOR, routeFeatures, worstSegment } from '../routeGeo';
+import { NewTrip, ShareLink } from './NewTrip';
 
 const MAP_KEY = import.meta.env.VITE_MAP_KEY as string;
 const STYLE = `https://maps.geo.ap-south-1.amazonaws.com/v2/styles/Standard/descriptor?key=${MAP_KEY}&color-scheme=Light`;
@@ -32,7 +33,7 @@ export default function Owner() {
   const [data, setData] = useState<Trip>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [newLink, setNewLink] = useState('');
+  const [newLink, setNewLink] = useState(''), [newDriver, setNewDriver] = useState(''), [creating, setCreating] = useState(false);
   const [pushOn, setPushOn] = useState<string>();
   const mapEl = useRef<HTMLDivElement>(null), map = useRef<maplibregl.Map>(), fitted = useRef<string>('');
 
@@ -46,7 +47,8 @@ export default function Owner() {
 
   useEffect(() => { if (COGNITO) finishSignIn(COGNITO).then(t => t && setToken(t)).catch(e => setError(e.message)); }, []);
 
-  useEffect(() => { if (authed) call<any[]>('/trips').then(t => { setTrips(t.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); setError(''); }).catch(e => setError(e.message)); }, [authed, newLink]);
+  const loadTrips = () => call<any[]>('/trips').then(t => { setTrips(t.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); setError(''); }).catch(e => setError(e.message));
+  useEffect(() => { if (authed) loadTrips(); }, [authed, newLink]);
   useEffect(() => {
     if (!authed || !sel) return;
     let live = true;
@@ -87,61 +89,80 @@ export default function Owner() {
     }
   }, [data]);
 
+  function choose(tripId: string) { store.set('kohra.trip', tripId); setSel(tripId); fitted.current = ''; }
   async function startReplay() {
     setBusy(true); setError('');
     try {
       const t = await call<any>('/trips', { method: 'POST', body: JSON.stringify({ driverName: 'Sukhwinder Singh', ownerName: 'Ramesh', lang: 'pa', mode: 'replay' }) });
       await call(`/trips/${t.tripId}/replay`, { method: 'POST' });
-      store.set('kohra.trip', t.tripId); setSel(t.tripId); setNewLink(t.driverUrl); fitted.current = '';
+      choose(t.tripId); setNewDriver('Sukhwinder Singh'); setNewLink(t.driverUrl);
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  }
+  async function createTrip(b: Record<string, unknown>) {
+    setBusy(true); setError('');
+    try {
+      const t = await call<any>('/trips', { method: 'POST', body: JSON.stringify(b) });
+      choose(t.tripId); setNewDriver(String(b.driverName)); setNewLink(t.driverUrl); setCreating(false);
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  }
+  async function endTrip() {
+    if (!data || !confirm(`End ${data.trip.driverName}'s trip? His link will stop working.`)) return;
+    setBusy(true);
+    try { await call(`/trips/${data.trip.tripId}/end`, { method: 'POST' }); setSel(null); setData(undefined); store.set('kohra.trip', ''); await loadTrips(); }
+    catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
   async function allow() {
     if (!data?.incident) return;
     setBusy(true);
-    try { await call(`/incidents/${data.incident.incidentId}/approve?trip=${data.trip.tripId}`, { method: 'POST' }); }
+    try { await call(`/incidents/${data.incident.incidentId}/approve?trip=${data.trip.tripId}`, { method: 'POST' }); refresh.current(); }
     catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
 
-  if (!authed) return (
-    <main className="owner gate">
-      <form onSubmit={e => { e.preventDefault(); store.set('kohra.ownerKey', keyDraft.trim()); setKey(keyDraft.trim()); }}>
-        <h1>Kohra Saathi fleet</h1>
-        {COGNITO && <><button type="button" onClick={() => signIn(COGNITO!)}>Sign in to your fleet</button><p className="or">or use an owner key</p></>}
-        {error && <p className="err" role="alert">{error}</p>}
-        <label htmlFor="k">Owner key</label>
-        <input id="k" value={keyDraft} onChange={e => setKeyDraft(e.target.value)} autoComplete="off" required />
-        <button type="submit">Open dashboard</button>
-      </form>
-    </main>
-  );
+  if (!authed) return <Gate onKey={k => { store.set('kohra.ownerKey', k); setKey(k); }} error={error} />;
 
   const inc = data?.incident, asking = inc?.ownerState === 'ASKED' && inc.state !== 'CLOSED';
   const worst: any = data && worstSegment(data.segments);
+  const t = data?.trip, km = t?.replayKm ?? undefined;
 
   return (
     <main className="owner">
       <div className="map" ref={mapEl} role="img" aria-label="Route map coloured by fog" />
       <aside className="panel">
-        <header>
+        <header className="bar">
           <h1>Kohra Saathi</h1>
-          {token && COGNITO && <button className="ghost signout" onClick={() => signOut(COGNITO!)}>Sign out</button>}
-          <select aria-label="Trip" value={sel ?? ''} onChange={e => { setSel(e.target.value); store.set('kohra.trip', e.target.value); fitted.current = ''; }}>
-            <option value="" disabled>Choose a trip</option>
-            {trips.map(t => <option key={t.tripId} value={t.tripId}>{t.driverName} · {t.from?.label} to {t.to?.label}{t.mode === 'replay' ? ' (replay)' : ''}</option>)}
-          </select>
-          <button className="ghost" onClick={startReplay} disabled={busy}>Replay the fog night of 8–9 Jan 2026</button>
-          {sel && pushOn !== sel && <button className="ghost" onClick={async () => { if (await enablePush(sel, { ownerKey: key, idToken: token ? idToken() : undefined })) setPushOn(sel); }}>Alert me on this device</button>}
-          {sel && pushOn === sel && <p className="link">Alerts for this trip will reach this device, even with the page closed.</p>}
-          {newLink && <p className="link">Driver link: <a href={newLink} target="_blank" rel="noreferrer">open on the driver's phone</a></p>}
-          {error && <p className="err" role="alert">{error}</p>}
+          {token && COGNITO ? <button className="textBtn" onClick={() => signOut(COGNITO!)}>Sign out</button>
+            : <button className="textBtn" onClick={() => { store.set('kohra.ownerKey', ''); setKey(''); }}>Lock</button>}
         </header>
 
-        {data && <>
+        {trips.length > 0 && (
+          <select aria-label="Trip" value={sel ?? ''} onChange={e => choose(e.target.value)}>
+            <option value="" disabled>Choose a trip</option>
+            {trips.map(x => <option key={x.tripId} value={x.tripId}>{x.driverName} · {x.from?.label} to {x.to?.label}{x.mode === 'replay' ? ' · replay' : ''}{x.status !== 'ACTIVE' ? ' · finished' : ''}</option>)}
+          </select>
+        )}
+        <div className="row">
+          <button className="primary" onClick={() => { setCreating(c => !c); setNewLink(''); }} disabled={busy}>New trip</button>
+          <button className="ghost" onClick={startReplay} disabled={busy}>Replay a fog night</button>
+        </div>
+        {error && <p className="err" role="alert">{error}</p>}
+        {creating && <NewTrip busy={busy} onCreate={createTrip} onCancel={() => setCreating(false)} />}
+        {newLink && <ShareLink url={newLink} driver={newDriver} onClose={() => setNewLink('')} />}
+
+        {!data && !creating && !newLink && trips.length === 0 && (
+          <section className="empty">
+            <h2>No trips yet</h2>
+            <p>Create a trip for a driver and send him the link. Or press <b>Replay a fog night</b> to watch the night of 8–9 January 2026 on Delhi–Lucknow run through the live system, about 6 minutes from fog warning to "safe to go".</p>
+          </section>
+        )}
+
+        {data && t && <>
           <section className="trip">
-            <h2>{data.trip.driverName}</h2>
-            <p>{data.trip.from?.label} to {data.trip.to?.label} · {data.trip.routeKm} km{data.trip.mode === 'replay' && data.trip.simNow ? ` · night clock ${ist(data.trip.simNow)}` : ''}</p>
-            {data.position && <p className="now">{Math.round(data.trip.replayKm ?? 0) || ''}{data.trip.replayKm ? ' km · ' : ''}{data.position.speedKmh == null ? 'speed unknown' : `${Math.round(data.position.speedKmh)} km/h`}</p>}
+            <h2>{t.driverName}</h2>
+            <p>{t.from?.label} to {t.to?.label} · {t.routeKm} km{t.mode === 'replay' && t.simNow ? ` · night clock ${ist(t.simNow)}` : ''}</p>
+            {data.position && <p className="now">{km !== undefined ? `km ${Math.round(km)} of ${t.routeKm} · ` : ''}{data.position.speedKmh == null ? 'speed unknown' : `${Math.round(data.position.speedKmh)} km/h`}</p>}
             {worst && <p className="worst"><i style={{ background: CAT_COLOR[worst.fused.category as keyof typeof CAT_COLOR] }} />Worst on route: {CAT_TEXT[worst.fused.category]}{worst.fused.visM !== undefined ? `, ${Math.round(worst.fused.visM)} m` : ''}</p>}
+            {sel && (pushOn === sel ? <p className="small">Alerts for this trip will reach this device, even with the page closed.</p>
+              : <button className="textBtn" onClick={async () => { if (await enablePush(sel, { ownerKey: key, idToken: token ? idToken() : undefined })) setPushOn(sel); }}>Alert me on this device</button>)}
           </section>
 
           {inc && inc.state !== 'CLOSED' && (
@@ -165,13 +186,44 @@ export default function Owner() {
             <h2>How sure are we?</h2>
             <dl>
               <dt>Measured</dt><dd>An airport visibility sensor within 50 km, under 90 minutes old. Always wins.</dd>
+              <dt>Official</dt><dd>IMD highway fog warning, at night. Only ever makes the warning stronger.</dd>
               <dt>Estimate</dt><dd>ECMWF weather model forecast. Can miss fast-forming fog.</dd>
-              <dt>Official</dt><dd>IMD highway fog warning for that district. Only ever makes the warning stronger.</dd>
             </dl>
             <ul className="swatches">{Object.entries(CAT_COLOR).map(([c, col]) => <li key={c}><i style={{ background: col }} />{CAT_TEXT[c]}</li>)}</ul>
           </section>
+          {t.status === 'ACTIVE' && <button className="endTrip" onClick={endTrip} disabled={busy}>End this trip</button>}
         </>}
       </aside>
+    </main>
+  );
+}
+
+/** Not signed in: create an account or sign in (Cognito managed login). The access key is the demo/admin path, kept out of the way. */
+function Gate({ onKey, error }: { onKey: (k: string) => void; error: string }) {
+  const [draft, setDraft] = useState('');
+  const wantsSignup = new URLSearchParams(location.search).has('signup');
+  return (
+    <main className="gate">
+      <div className="fogLayers" aria-hidden><i /><i /><i /></div>
+      <section className="gateCard">
+        <a className="brand" href="/"><span lang="hi">कोहरा साथी</span> Kohra Saathi</a>
+        <h1>Your trucks, through the fog.</h1>
+        <p>See fog on every route, allow your drivers to stop, and know they are safe, from your phone or laptop.</p>
+        {COGNITO ? <>
+          <button className={wantsSignup ? 'cta' : 'cta ghostCta'} onClick={() => signIn(COGNITO!, 'signup')}>Create a fleet account</button>
+          <button className={wantsSignup ? 'cta ghostCta' : 'cta'} onClick={() => signIn(COGNITO!)}>Sign in</button>
+        </> : <p className="err">Sign-in is not configured on this build.</p>}
+        <p className="note">Drivers don't need an account. You send each driver a link from here.</p>
+        {error && <p className="err" role="alert">{error}</p>}
+        <details>
+          <summary>Have an access key?</summary>
+          <form onSubmit={e => { e.preventDefault(); if (draft.trim()) onKey(draft.trim()); }}>
+            <label htmlFor="k">Access key</label>
+            <input id="k" value={draft} onChange={e => setDraft(e.target.value)} autoComplete="off" />
+            <button type="submit" className="cta ghostCta">Open the dashboard</button>
+          </form>
+        </details>
+      </section>
     </main>
   );
 }

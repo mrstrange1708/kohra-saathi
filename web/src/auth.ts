@@ -8,10 +8,10 @@ const b64url = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new 
 const random = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 export const challenge = async (verifier: string) => b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
 
-export async function loginUrl(c: Cfg, verifier: string, state: string) {
+export async function loginUrl(c: Cfg, verifier: string, state: string, page: 'login' | 'signup' = 'login') {
   const q = new URLSearchParams({ response_type: 'code', client_id: c.clientId, redirect_uri: c.redirect, scope: 'openid email',
     state, code_challenge_method: 'S256', code_challenge: await challenge(verifier) });
-  return `${c.domain}/oauth2/authorize?${q}`;
+  return page === 'signup' ? `${c.domain}/signup?${q}` : `${c.domain}/oauth2/authorize?${q}`;
 }
 
 // ponytail: ID token in sessionStorage, no refresh token kept; the owner signs in again after an hour.
@@ -19,10 +19,10 @@ const ss = { get: (k: string) => { try { return sessionStorage.getItem(k); } cat
   set: (k: string, v: string) => { try { sessionStorage.setItem(k, v); } catch { /* fine */ } },
   del: (k: string) => { try { sessionStorage.removeItem(k); } catch { /* fine */ } } };
 
-export async function signIn(c: Cfg) {
+export async function signIn(c: Cfg, page: 'login' | 'signup' = 'login') {
   const verifier = random(), state = random();
   ss.set('kohra.pkce', JSON.stringify({ verifier, state }));
-  location.assign(await loginUrl(c, verifier, state));
+  location.assign(await loginUrl(c, verifier, state, page));
 }
 
 /** On return from managed login: swap ?code for tokens. Returns the ID token, or undefined if this isn't a callback. */

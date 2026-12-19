@@ -25,3 +25,9 @@ test('an expired ID token is dropped, so the dashboard falls back to the sign-in
     expect(mem.has('kohra.idToken')).toBe(false);
   } finally { (globalThis as any).sessionStorage = orig; }
 });
+
+test('sign-up goes to the managed-login /signup page with the same PKCE parameters', async () => {
+  const u = new URL(await loginUrl({ domain: 'https://x.auth.ap-south-1.amazoncognito.com', clientId: 'c1', redirect: 'https://app/owner' }, 'v', 's', 'signup'));
+  expect(u.pathname).toBe('/signup');
+  expect(Object.fromEntries(u.searchParams)).toMatchObject({ response_type: 'code', client_id: 'c1', code_challenge_method: 'S256', state: 's' });
+});
