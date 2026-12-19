@@ -3,6 +3,7 @@ import maplibregl, { type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { visText, type Segment } from '@kohra/core';
 import { LIVE, onTripChange } from '../live';
+import { enablePush } from '../push';
 import { api, HttpError, store } from '../api';
 import { COGNITO, finishSignIn, idToken, signIn, signOut, signOutLocal } from '../auth';
 import { CAT_COLOR, routeFeatures, worstSegment } from '../routeGeo';
@@ -32,6 +33,7 @@ export default function Owner() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [newLink, setNewLink] = useState('');
+  const [pushOn, setPushOn] = useState<string>();
   const mapEl = useRef<HTMLDivElement>(null), map = useRef<maplibregl.Map>(), fitted = useRef<string>('');
 
   // Re-check the 1 h ID token on every call; an expired or rejected one sends the owner back to sign-in instead of a frozen dashboard.
@@ -128,6 +130,8 @@ export default function Owner() {
             {trips.map(t => <option key={t.tripId} value={t.tripId}>{t.driverName} · {t.from?.label} to {t.to?.label}{t.mode === 'replay' ? ' (replay)' : ''}</option>)}
           </select>
           <button className="ghost" onClick={startReplay} disabled={busy}>Replay the fog night of 8–9 Jan 2026</button>
+          {sel && pushOn !== sel && <button className="ghost" onClick={async () => { if (await enablePush(sel, { ownerKey: key, idToken: token ? idToken() : undefined })) setPushOn(sel); }}>Alert me on this device</button>}
+          {sel && pushOn === sel && <p className="link">Alerts for this trip will reach this device, even with the page closed.</p>}
           {newLink && <p className="link">Driver link: <a href={newLink} target="_blank" rel="noreferrer">open on the driver's phone</a></p>}
           {error && <p className="err" role="alert">{error}</p>}
         </header>

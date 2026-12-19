@@ -4,6 +4,7 @@ import { positionKm, type Lang, type Segment } from '@kohra/core';
 import { LIVE, onTripChange } from '../live';
 import { api, HttpError, store } from '../api';
 import { listenForStop } from '../listen';
+import { enablePush } from '../push';
 
 /** Transcribe listens in hi-IN; "ruk gaya" is the same spoken phrase in Hindi, Punjabi and Urdu. Others use the button. */
 const VOICE_LANGS: string[] = ['hi', 'pa', 'ur'];
@@ -84,7 +85,7 @@ export default function Drive() {
   return (
     <main className={`drive state-${view?.kind ?? 'CLEAR'} cat-${view?.kind === 'FOG' ? view.category : ''}`} lang={lang} style={{ ['--fog' as string]: view?.fog ?? 0 }}>
       {!started && (
-        <button className="start" onClick={() => { unlockAudio(); keepScreenOn(); setStarted(true); }}>
+        <button className="start" onClick={() => { unlockAudio(); keepScreenOn(); setStarted(true); enablePush(tripId, { q }); }}>
           <strong>{t(lang, 'tapToStart')}</strong><span>{t(lang, 'tapHint')}</span>
         </button>
       )}

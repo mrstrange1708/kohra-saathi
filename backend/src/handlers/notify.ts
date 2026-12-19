@@ -64,7 +64,7 @@ export async function notify(e: NotifyEvent, d: NotifyDeps) {
   console.log(JSON.stringify({ _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: 'KohraSaathi', Dimensions: [['To', 'Key']], Metrics: [{ Name: 'AlertsSent', Unit: 'Count' }] }] },
     To: e.to, Key: e.key, AlertsSent: 1 }));
   const subs = e.to === 'owner' ? trip.ownerPushSubs : trip.pushSubs;
-  if (subs?.length) await d.push(subs, { title: e.to === 'owner' ? 'Kohra Saathi' : 'कोहरा साथी', body: text, tripId: e.tripId }).catch(err => console.warn(JSON.stringify({ msg: 'push failed', err: String(err) })));
+  if (subs?.length) await d.push(subs, { title: e.to === 'owner' ? 'Kohra Saathi' : 'कोहरा साथी', body: text, tripId: e.tripId, ...(e.to === 'owner' ? { url: '/owner' } : {}) }).catch(err => console.warn(JSON.stringify({ msg: 'push failed', err: String(err) })));
   return alert;
 }
 
