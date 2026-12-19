@@ -3,8 +3,8 @@ import maplibregl, { type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { visText, type Segment } from '@kohra/core';
 import { LIVE, onTripChange } from '../live';
-import { api, store } from '../api';
-import { COGNITO, finishSignIn, idToken, signIn, signOut } from '../auth';
+import { api, HttpError, store } from '../api';
+import { COGNITO, finishSignIn, idToken, signIn, signOut, signOutLocal } from '../auth';
 import { CAT_COLOR, routeFeatures } from '../routeGeo';
 
 const MAP_KEY = import.meta.env.VITE_MAP_KEY as string;
@@ -34,7 +34,13 @@ export default function Owner() {
   const [newLink, setNewLink] = useState('');
   const mapEl = useRef<HTMLDivElement>(null), map = useRef<maplibregl.Map>(), fitted = useRef<string>('');
 
-  const call = <T,>(path: string, init: RequestInit = {}) => api<T>(path, { ...init, ownerKey: key, idToken: token });
+  // Re-check the 1 h ID token on every call; an expired or rejected one sends the owner back to sign-in instead of a frozen dashboard.
+  const call = async <T,>(path: string, init: RequestInit = {}) => {
+    const tok = token ? idToken() : undefined;
+    if (token && !tok) { setToken(undefined); throw new Error('Signed out: please sign in again.'); }
+    try { return await api<T>(path, { ...init, ownerKey: key, idToken: tok }); }
+    catch (e) { if (tok && e instanceof HttpError && e.status === 401) { signOutLocal(); setToken(undefined); } throw e; }
+  };
 
   useEffect(() => { if (COGNITO) finishSignIn(COGNITO).then(t => t && setToken(t)).catch(e => setError(e.message)); }, []);
 

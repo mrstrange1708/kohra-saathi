@@ -46,4 +46,5 @@ export const idToken = () => {
   try { if (JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000 > Date.now() + 60e3) return t; } catch { /* bad token */ }
   ss.del('kohra.idToken'); return undefined;
 };
+export const signOutLocal = () => ss.del('kohra.idToken');
 export const signOut = (c: Cfg) => { ss.del('kohra.idToken'); location.assign(`${c.domain}/logout?client_id=${c.clientId}&logout_uri=${encodeURIComponent(c.redirect)}`); };
