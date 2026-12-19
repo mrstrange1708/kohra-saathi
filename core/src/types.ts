@@ -1,5 +1,5 @@
 export type Category = 'CLEAR' | 'SHALLOW' | 'MODERATE' | 'DENSE' | 'VERY_DENSE' | 'UNKNOWN';
-export type Source = 'MEASURED' | 'ESTIMATE' | 'NONE';
+export type Source = 'MEASURED' | 'OFFICIAL' | 'ESTIMATE' | 'NONE';
 export type Lang = 'hi' | 'pa' | 'bn' | 'ta' | 'te' | 'mr' | 'gu' | 'kn' | 'ml' | 'ur';
 export interface Metar { icao: string; lat: number; lon: number; visM: number; obsTime: string; rvrM?: number }
 export interface FuseInput {
@@ -8,6 +8,8 @@ export interface FuseInput {
   modelVisM?: number;
   imdColor?: 1 | 2 | 3 | 4;
   physics?: { rh: number; tC: number; tdC: number; windKmh: number; isNight: boolean };
+  /** IST night (18:00-09:00). IMD warnings only apply at night; undefined means unknown, so they apply. */
+  isNight?: boolean;
 }
 export interface Fused {
   category: Category; visM?: number; source: Source; tags: ('OFFICIAL' | 'RISK')[];

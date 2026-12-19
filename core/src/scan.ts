@@ -21,6 +21,6 @@ export function fuseSegments(segs: Segment[], nowIso: string, weatherAt: Weather
     }
     const physics = w && w.rh !== undefined && w.tC !== undefined && w.tdC !== undefined && w.windKmh !== undefined
       ? { rh: w.rh, tC: w.tC, tdC: w.tdC, windKmh: w.windKmh, isNight: night } : undefined;
-    return { ...s, fused: fuse({ now: nowIso, metar: near, modelVisM: w?.visM, imdColor: imdAt?.(s), physics }) };
+    return { ...s, fused: fuse({ now: nowIso, metar: near, modelVisM: w?.visM, imdColor: imdAt?.(s), physics, isNight: night }) };
   });
 }

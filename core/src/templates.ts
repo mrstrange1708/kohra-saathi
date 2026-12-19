@@ -1,3 +1,4 @@
+import type { Fused } from './types.js';
 import type { Source } from './types.js';
 
 export const TEMPLATE_KEYS = ['headsUp', 'stopAhead', 'ownerApproved', 'notStopped', 'resume', 'noStop', 'dataMissing'] as const;
@@ -27,8 +28,8 @@ export const TEMPLATES: Record<'hi' | 'pa', Book> = {
 };
 
 export const SOURCE_LABEL: Record<'hi' | 'pa', Record<Source, string>> = {
-  hi: { MEASURED: 'हवाई अड्डे पर मापा गया', ESTIMATE: 'अनुमान', NONE: 'जानकारी नहीं' },
-  pa: { MEASURED: "ਹਵਾਈ ਅੱਡੇ 'ਤੇ ਮਾਪਿਆ", ESTIMATE: 'ਅੰਦਾਜ਼ਾ', NONE: 'ਜਾਣਕਾਰੀ ਨਹੀਂ' },
+  hi: { MEASURED: 'हवाई अड्डे पर मापा गया', OFFICIAL: 'सरकारी चेतावनी', ESTIMATE: 'अनुमान', NONE: 'जानकारी नहीं' },
+  pa: { MEASURED: "ਹਵਾਈ ਅੱਡੇ 'ਤੇ ਮਾਪਿਆ", OFFICIAL: 'ਸਰਕਾਰੀ ਚੇਤਾਵਨੀ', ESTIMATE: 'ਅੰਦਾਜ਼ਾ', NONE: 'ਜਾਣਕਾਰੀ ਨਹੀਂ' },
 };
 
 export const placeholders = (t: string) => [...t.matchAll(/\{(\w+)\}/g)].map(m => m[1]);
@@ -41,3 +42,12 @@ export function fill(template: string, vars: Record<string, string | number>): s
 }
 
 export const render = (lang: 'hi' | 'pa', key: TemplateKey, vars: Record<string, string | number>) => fill(TEMPLATES[lang][key], vars);
+
+/** Visibility words for a template: the number if we have one, else IMD's band for an official warning ("under 200 m"), else "?". */
+const BAND_MAX: Partial<Record<Fused['category'], number>> = { VERY_DENSE: 50, DENSE: 200, MODERATE: 500, SHALLOW: 1000 };
+const UNDER = { hi: (n: number) => `${n} से कम`, pa: (n: number) => `${n} ਤੋਂ ਘੱਟ`, en: (n: number) => `under ${n}` };
+export function visText(f: Fused, lang: 'hi' | 'pa' | 'en'): string {
+  if (f.visM !== undefined) return String(Math.round(f.visM));
+  const n = BAND_MAX[f.category];
+  return n ? UNDER[lang](n) : '?';
+}

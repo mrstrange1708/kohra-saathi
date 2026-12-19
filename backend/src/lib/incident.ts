@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { summarize, type Llm } from './summary.js';
-import { SOURCE_LABEL, haversineKm, positionKm, recovered, tripNow, type Hazard, type Segment, type Stop } from '@kohra/core';
+import { SOURCE_LABEL, haversineKm, positionKm, recovered, tripNow, visText, type Hazard, type Segment, type Stop } from '@kohra/core';
 
 type Place = { name: string; lat: number; lon: number; category?: string };
 /** Trucks need parking: dhabas and fuel stations first, then a dhaba-like name, then any restaurant. */
@@ -49,7 +49,7 @@ async function event(d: IncidentDeps, i: { tripId: string; incidentId?: string }
 
 export async function steps(i: StepInput, d: IncidentDeps): Promise<any> {
   const trip = await d.getItem(`TRIP#${i.tripId}`, 'META');
-  const label = SOURCE_LABEL[trip?.lang === 'pa' ? 'pa' : 'hi'];
+  const lang = trip?.lang === 'pa' ? 'pa' : 'hi', label = SOURCE_LABEL[lang];
   const inc = i.incidentId ? await d.getItem(...key(i)) : undefined;
   switch (i.step) {
     case 'create': {
@@ -70,15 +70,15 @@ export async function steps(i: StepInput, d: IncidentDeps): Promise<any> {
       return stop;
     }
     case 'alertDriver': {
-      const stop: Stop = inc.stop, f = inc.hazard.fused;
-      const vars = { km: Math.max(1, Math.round(inc.hazardKm - i.driverKm)), vis: f.visM ?? '?', source: label[f.source as 'MEASURED'], stop: stop.name, stopKm: Math.max(1, Math.round(stop.km - i.driverKm)) };
+      const stop: Stop = inc.stop, f: Hazard['fused'] = inc.hazard.fused;
+      const vars = { km: Math.max(1, Math.round(inc.hazardKm - i.driverKm)), vis: visText(f, lang), source: label[f.source], stop: stop.name, stopKm: Math.max(1, Math.round(stop.km - i.driverKm)) };
       await d.notify({ tripId: i.tripId, to: 'driver', key: stop.kind === 'NONE' ? 'noStop' : 'stopAhead', vars });
       await event(d, i, { event: 'DRIVER_TOLD_TO_STOP', stop: stop.name || null });
       return {};
     }
     case 'askOwner': {
       await event(d, i, { event: 'OWNER_ASKED' }, { ownerState: 'ASKED', ownerToken: i.token });
-      await d.notify({ tripId: i.tripId, to: 'owner', key: 'askOwner', vars: { driver: trip.driverName, km: Math.round(inc.hazardKm - i.driverKm), vis: inc.hazard.fused.visM ?? '?' } });
+      await d.notify({ tripId: i.tripId, to: 'owner', key: 'askOwner', vars: { driver: trip.driverName, km: Math.round(inc.hazardKm - i.driverKm), vis: visText(inc.hazard.fused, 'en') } });
       return {};
     }
     case 'ownerApproved':
@@ -95,7 +95,7 @@ export async function steps(i: StepInput, d: IncidentDeps): Promise<any> {
     case 'escalate':
       await event(d, i, { event: 'ESCALATED' });
       await d.notify({ tripId: i.tripId, to: 'driver', key: 'notStopped', vars: { stop: inc.stop?.name || '—', stopKm: Math.max(1, Math.round((inc.stop?.km ?? i.driverKm) - i.driverKm)) } });
-      await d.notify({ tripId: i.tripId, to: 'owner', key: 'notStopped', vars: { driver: trip.driverName, vis: inc.hazard.fused.visM ?? '?' } });
+      await d.notify({ tripId: i.tripId, to: 'owner', key: 'notStopped', vars: { driver: trip.driverName, vis: visText(inc.hazard.fused, 'en') } });
       return {};
     case 'checkRecovery': {
       const [scans, pos, segs] = await Promise.all([d.recentScans(i.tripId, 2), d.latestPosition(i.tripId), d.getSegments(i.tripId)]);

@@ -138,3 +138,16 @@ test('live trip: timeline keeps the wall clock', async () => {
   const { incidentId } = await steps({ step: 'create', ...base } as any, d);
   expect(d.items.get(`TRIP#t1|INC#${incidentId}`).timeline[0].at).toBe('2026-12-19T00:00:00.000Z');
 });
+
+test('official-only hazard: driver hears the IMD band and label, owner gets "under 200", never "?"', async () => {
+  const d = deps();
+  const off = { ...base, hazard: { ...base.hazard, fused: { category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] } } };
+  const { incidentId } = await steps({ step: 'create', ...off } as any, d);
+  await steps({ step: 'findStop', ...off, incidentId } as any, d);
+  await steps({ step: 'alertDriver', ...off, incidentId } as any, d);
+  await steps({ step: 'askOwner', ...off, incidentId, token: 'owner-tok' } as any, d);
+  const calls = (d.notify as any).mock.calls.map((c: any) => c[0]);
+  const driver = calls.find((c: any) => c.to === 'driver'), owner = calls.find((c: any) => c.to === 'owner');
+  expect(driver.vars).toMatchObject({ vis: '200 ਤੋਂ ਘੱਟ', source: 'ਸਰਕਾਰੀ ਚੇਤਾਵਨੀ' }); // trip lang pa
+  expect(owner.vars.vis).toBe('under 200');
+});

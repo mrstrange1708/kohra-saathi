@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import maplibregl, { type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { Segment } from '@kohra/core';
+import { visText, type Segment } from '@kohra/core';
 import { LIVE, onTripChange } from '../live';
 import { api, store } from '../api';
 import { COGNITO, finishSignIn, idToken, signIn, signOut } from '../auth';
@@ -138,7 +138,7 @@ export default function Owner() {
           {inc && inc.state !== 'CLOSED' && (
             <section className={`incident ${asking ? 'asking' : ''}`} aria-live="polite">
               <h2>{asking ? 'Allow the stop?' : inc.state === 'STOPPED' ? 'Parked safely, waiting for the fog to lift' : 'Fog incident'}</h2>
-              <p>{CAT_TEXT[inc.hazard?.fused?.category] ?? 'Fog'} {inc.hazardKm ? `at km ${inc.hazardKm}` : ''}, {inc.hazard?.fused?.visM ?? '?'} m ({inc.hazard?.fused?.source === 'MEASURED' ? `measured at ${inc.hazard?.fused?.station}` : 'forecast estimate'}).</p>
+              <p>{CAT_TEXT[inc.hazard?.fused?.category] ?? 'Fog'} {inc.hazardKm ? `at km ${inc.hazardKm}` : ''}, {inc.hazard?.fused ? visText(inc.hazard.fused, 'en') : '?'} m ({({ MEASURED: `measured at ${inc.hazard?.fused?.station}`, OFFICIAL: 'official IMD warning' } as Record<string, string>)[inc.hazard?.fused?.source] ?? 'forecast estimate'}).</p>
               <p>{inc.stop?.kind !== 'NONE' && inc.stop?.name ? `Safe stop: ${inc.stop.name}, km ${inc.stop.km}.` : 'No named stop before the fog: driver told to pull fully off the road.'}</p>
               {asking && <button className="allow" onClick={allow} disabled={busy}>Haan, ruk jao · Allow the stop</button>}
             </section>

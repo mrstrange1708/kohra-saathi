@@ -26,3 +26,16 @@ test('physics in daytime does not escalate', () =>
   expect(fuse({ now, modelVisM: 3000, physics: { rh: 98, tC: 8, tdC: 7.2, windKmh: 4, isNight: false } }).category).toBe('CLEAR'));
 test('no inputs -> UNKNOWN / NONE', () =>
   expect(fuse({ now })).toMatchObject({ category: 'UNKNOWN', source: 'NONE' }));
+
+test('IMD never overrides a measured reading', () =>
+  expect(fuse({ now, metar: { icao: 'VILK', lat: 0, lon: 0, visM: 10000, obsTime: now, distKm: 5 }, imdColor: 1, isNight: true }))
+    .toMatchObject({ category: 'CLEAR', source: 'MEASURED', visM: 10000 }));
+test('IMD is ignored in daytime', () =>
+  expect(fuse({ now, modelVisM: 5000, imdColor: 1, isNight: false })).toMatchObject({ category: 'CLEAR', source: 'ESTIMATE', visM: 5000 }));
+test('IMD raising the category makes it OFFICIAL with no contradicting model number', () => {
+  const f = fuse({ now, modelVisM: 5000, imdColor: 1, isNight: true });
+  expect(f).toMatchObject({ category: 'DENSE', source: 'OFFICIAL' });
+  expect(f.visM).toBeUndefined();
+});
+test('IMD that does not raise the category leaves the estimate alone', () =>
+  expect(fuse({ now, modelVisM: 30, imdColor: 2, isNight: true })).toMatchObject({ category: 'VERY_DENSE', source: 'ESTIMATE', visM: 30 }));

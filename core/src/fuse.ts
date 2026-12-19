@@ -16,7 +16,12 @@ export function fuse(i: FuseInput): Fused {
   else out = { category: 'UNKNOWN', source: 'NONE', tags: [] };
 
   const raiseTo = (c: Category) => { if (severity(out.category) < severity(c)) out.category = c; };
-  if (i.imdColor === 1 || i.imdColor === 2) { raiseTo(i.imdColor === 1 ? 'DENSE' : 'MODERATE'); out.tags.push('OFFICIAL'); }
+  // IMD: one colour per district per day. It never overrides a measurement and is ignored in daylight (fog is a night/morning hazard).
+  if ((i.imdColor === 1 || i.imdColor === 2) && out.source !== 'MEASURED' && i.isNight !== false) {
+    const c: Category = i.imdColor === 1 ? 'DENSE' : 'MODERATE';
+    out.tags.push('OFFICIAL');
+    if (severity(out.category) < severity(c)) out = { category: c, source: 'OFFICIAL', tags: out.tags }; // drop the model number it contradicts
+  }
   const p = i.physics;
   if (p && p.isNight && p.rh >= 97 && p.tC - p.tdC < 1.5 && p.windKmh < 8) { raiseTo('MODERATE'); out.tags.push('RISK'); }
   return out;

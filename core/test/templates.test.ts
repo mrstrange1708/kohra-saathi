@@ -20,3 +20,12 @@ test('driver copy has no English words outside placeholders', () => {
     expect(TEMPLATES[l][k].replace(/\{\w+\}/g, ''), `${l}.${k}`).not.toMatch(/[A-Za-z]{2,}/);
 });
 test('source labels exist for both languages', () => { for (const l of ['hi', 'pa'] as const) for (const s of ['MEASURED', 'ESTIMATE', 'NONE'] as const) expect(SOURCE_LABEL[l][s]).toBeTruthy(); });
+
+test('visText: the number when we have one, the IMD band when only an official warning', async () => {
+  const { visText } = await import('../src/templates.js');
+  expect(visText({ category: 'DENSE', visM: 120, source: 'MEASURED', tags: [] }, 'hi')).toBe('120');
+  expect(visText({ category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'hi')).toBe('200 से कम');
+  expect(visText({ category: 'MODERATE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'pa')).toBe('500 ਤੋਂ ਘੱਟ');
+  expect(visText({ category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, 'en')).toBe('under 200');
+  expect(visText({ category: 'UNKNOWN', source: 'NONE', tags: [] }, 'hi')).toBe('?');
+});
