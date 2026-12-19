@@ -22,7 +22,7 @@ Kohra Saathi is **not a certified safety system**. When it is unsure, it advises
 
 ## Languages and voice
 - **Polly speaks Hindi only** (Kajal, hi-IN). Punjabi drivers get Gurmukhi text with the Hindi voice. Other languages use the phone's own text-to-speech, where it has one.
-- **Hindi and Punjabi texts are hand-written.** The 8 other languages are machine-translated by Amazon Translate and labelled so. Translate can miss the idiom. For example, Tamil rendered *"chal sakte ho"* ("you can go") as "walk".
+- **All 10 languages are written by hand, not machine-translated at runtime.** The first version used Amazon Translate for 8 of them. Testing found it turned "stop" into "wait", "you can go" into "walk", and dropped the visibility number from Tamil alerts. Safety text can't depend on that, so every alert and screen word is now fixed copy, with a test that every language keeps every number. The 8 newer languages have not yet been reviewed by native-speaking drivers.
 - **"Ruk gaya" voice acknowledgement works for Hindi, Punjabi and Urdu speakers.** It uses Transcribe streaming in hi-IN. Other languages use the button.
 
 ## Advice, not control

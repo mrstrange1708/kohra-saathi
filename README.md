@@ -53,7 +53,6 @@ Everything is one CDK stack (`infra/`) in ap-south-1 (Mumbai).
 | **DynamoDB** | One table: trips, route, scans, positions, incidents, alerts. TTL on high-volume items. Stream feeds realtime |
 | **AppSync Events** | Pushes a "trip changed" ping so the owner's and driver's screens refresh at once. Polling every 15 s is the fallback. Secret per-trip channels, wildcard subscribe refused |
 | **Polly** (Kajal, neural, hi-IN) | Spoken alerts. MP3s cached in S3 by text hash |
-| **Translate** | Driver UI and alerts in 8 more languages: Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Urdu. Labelled "machine-translated" |
 | **Transcribe streaming** | Hands-free "I've stopped": the driver says *"ruk gaya"*. The phone streams audio with a 60 s presigned URL |
 | **Bedrock** (Nova Lite) **+ Guardrails** | Writes only the owner's after-incident summary, never a safety decision. Every number must match the record, links are rejected, and a Guardrail blocks "keep driving" advice. Otherwise a template is used |
 | **Cognito** | Owner sign-in (managed login, authorization code + PKCE). The API verifies the ID token |
