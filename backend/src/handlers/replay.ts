@@ -10,6 +10,10 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** Point on the route polyline at `km` (segments are 5 km apart; interpolate between them). */
 export function pointAt(segs: Segment[], km: number) {
+  // Clamp to the route: the truck's km can round past the last segment at the destination.
+  const last = segs.at(-1)!;
+  if (km >= last.km) return { lat: last.lat, lon: last.lon };
+  if (km <= segs[0].km) return { lat: segs[0].lat, lon: segs[0].lon };
   const i = Math.max(1, segs.findIndex(s => s.km >= km));
   const a = segs[i - 1], b = segs[i] ?? a, t = b.km === a.km ? 0 : (km - a.km) / (b.km - a.km);
   return { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon) };

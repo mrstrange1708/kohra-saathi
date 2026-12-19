@@ -22,3 +22,12 @@ test('holds while stopped or recovering', () => {
 test('just alerted (before AWAITING_STOP) already heads for the stop', () =>
   expect(stepTruck({ ...base, incident: { state: 'ALERTED', stopKm: 120, stopKind: 'PLACES' } }).speedKmh).toBe(20));
 test('never runs past the end of the route', () => expect(stepTruck({ ...base, km: 489 })).toMatchObject({ km: 490, done: true }));
+
+test('pointAt past the end of the route stays at the destination (no extrapolation off the map)', async () => {
+  const { pointAt } = await import('../src/handlers/replay.js');
+  const { segmentRoute } = await import('@kohra/core');
+  const segs = segmentRoute([[77.2, 28.6], [77.2, 29.05]], 60);
+  const end = segs.at(-1)!;
+  expect(pointAt(segs, end.km + 0.4)).toEqual({ lat: end.lat, lon: end.lon });
+  expect(pointAt(segs, -3)).toEqual({ lat: segs[0].lat, lon: segs[0].lon });
+});
