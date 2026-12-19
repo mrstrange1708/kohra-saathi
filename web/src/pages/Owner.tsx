@@ -5,7 +5,7 @@ import { visText, type Segment } from '@kohra/core';
 import { LIVE, onTripChange } from '../live';
 import { api, HttpError, store } from '../api';
 import { COGNITO, finishSignIn, idToken, signIn, signOut, signOutLocal } from '../auth';
-import { CAT_COLOR, routeFeatures } from '../routeGeo';
+import { CAT_COLOR, routeFeatures, worstSegment } from '../routeGeo';
 
 const MAP_KEY = import.meta.env.VITE_MAP_KEY as string;
 const STYLE = `https://maps.geo.ap-south-1.amazonaws.com/v2/styles/Standard/descriptor?key=${MAP_KEY}&color-scheme=Light`;
@@ -114,8 +114,7 @@ export default function Owner() {
   );
 
   const inc = data?.incident, asking = inc?.ownerState === 'ASKED' && inc.state !== 'CLOSED';
-  const latest = data?.segments.filter(s => s.fused);
-  const worst = latest?.reduce((w: any, s: any) => (!w || ['CLEAR', 'SHALLOW', 'MODERATE', 'DENSE', 'VERY_DENSE'].indexOf(s.fused.category) > ['CLEAR', 'SHALLOW', 'MODERATE', 'DENSE', 'VERY_DENSE'].indexOf(w.fused.category) ? s : w), null);
+  const worst: any = data && worstSegment(data.segments);
 
   return (
     <main className="owner">

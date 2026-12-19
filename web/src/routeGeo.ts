@@ -17,3 +17,8 @@ export function routeFeatures(segs: Segment[]) {
     }),
   };
 }
+
+/** Owner's "Worst on route": no data ranks above clear (unknown means caution, never "Clear"). */
+const RANK = ['CLEAR', 'UNKNOWN', 'SHALLOW', 'MODERATE', 'DENSE', 'VERY_DENSE'];
+export const worstSegment = (segs: Segment[]) =>
+  segs.filter(s => s.fused).reduce<Segment | undefined>((w, s) => (!w || RANK.indexOf(s.fused!.category) > RANK.indexOf(w.fused!.category) ? s : w), undefined);

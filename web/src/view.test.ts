@@ -20,3 +20,7 @@ test('fog overlay thickens as visibility drops', () => {
   const a = driverView({ segments: fog(3, 'MODERATE', 400) as any, km: 0 }).fog, b = driverView({ segments: fog(3, 'DENSE', 60) as any, km: 0 }).fog;
   expect(b).toBeGreaterThan(a); expect(b).toBeLessThanOrEqual(1);
 });
+test('shallow fog ahead is never shown as "road clear"', () =>
+  expect(driverView({ segments: fog(3, 'SHALLOW', 800) as any, km: 0 })).toMatchObject({ kind: 'FOG', category: 'SHALLOW', visM: 800 }));
+test('route not scanned yet is not "road clear"', () =>
+  expect(driverView({ segments: segs as any, km: 0 }).kind).not.toBe('CLEAR'));
