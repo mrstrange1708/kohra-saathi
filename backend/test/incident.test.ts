@@ -170,3 +170,19 @@ test('ENTER with unknown speed does not count as stopped', async () => {
   await onGeofenceEvent({ id: 'e4', detail: { EventType: 'ENTER', GeofenceId: incidentId, DeviceId: 't1' } }, d);
   expect(d.sfn.success).not.toHaveBeenCalled();
 });
+
+test('execution TIMED_OUT/ABORTED with no Catch: incident closed and alerts re-enabled for the trip', async () => {
+  const { onExecutionEnded } = await import('../src/lib/incident.js');
+  const d = deps();
+  const { incidentId } = await steps({ step: 'create', ...base } as any, d);
+  await onExecutionEnded({ status: 'TIMED_OUT', input: JSON.stringify({ tripId: 't1' }) }, d);
+  expect(d.items.get('TRIP#t1|META').activeIncidentId).toBeNull();
+  expect(d.items.get(`TRIP#t1|INC#${incidentId}`).state).toBe('CLOSED');
+  expect(d.geofence.remove).toHaveBeenCalledWith(incidentId);
+});
+test('execution SUCCEEDED, or nothing active: no-op', async () => {
+  const { onExecutionEnded } = await import('../src/lib/incident.js');
+  const d = deps();
+  expect(await onExecutionEnded({ status: 'SUCCEEDED', input: JSON.stringify({ tripId: 't1' }) }, d)).toMatchObject({ ignored: true });
+  expect(await onExecutionEnded({ status: 'ABORTED', input: JSON.stringify({ tripId: 't1' }) }, d)).toMatchObject({ ignored: true });
+});
