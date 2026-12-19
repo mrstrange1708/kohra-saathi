@@ -152,7 +152,7 @@ export function onSubscribe(ctx) {
     notify.addEnvironment('VAPID_PUBLIC', vapidPublic);
     this.table.grantReadWriteData(notify);
     this.assets.grantReadWrite(notify, 'audio/*');
-    notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['polly:SynthesizeSpeech', 'translate:TranslateText'], resources: ['*'] }));
+    notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['polly:SynthesizeSpeech'], resources: ['*'] }));
     notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [`arn:aws:ssm:${this.region}:${this.account}:parameter/kohra/vapid-private`] }));
     notify.addToRolePolicy(new iam.PolicyStatement({ actions: ['kms:Decrypt'], resources: ['*'], conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } } }));
     this.notify = notify;

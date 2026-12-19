@@ -153,6 +153,17 @@ test('official-only hazard: driver hears the IMD band and label, owner gets "und
   expect(owner.vars.vis).toBe('under 200');
 });
 
+test('a Tamil trip hears a Tamil source label and band, not Hindi', async () => {
+  const d = deps();
+  d.items.set('TRIP#t1|META', { ...d.items.get('TRIP#t1|META'), lang: 'ta' });
+  const off = { ...base, hazard: { ...base.hazard, fused: { category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] } } };
+  const { incidentId } = await steps({ step: 'create', ...off } as any, d);
+  await steps({ step: 'findStop', ...off, incidentId } as any, d);
+  await steps({ step: 'alertDriver', ...off, incidentId } as any, d);
+  const driver = (d.notify as any).mock.calls.map((c: any) => c[0]).find((c: any) => c.to === 'driver');
+  expect(driver.vars).toMatchObject({ vis: '200-க்கும் குறைவு', source: 'அரசு எச்சரிக்கை' });
+});
+
 test('ENTER at highway speed = drove past the stop: not STOPPED, owner can see it, no SendTaskSuccess', async () => {
   const d = deps({ latestPosition: async () => ({ lat: 28.7, lon: 77.2, speedKmh: 75 }) });
   const { incidentId } = await steps({ step: 'create', ...base } as any, d);

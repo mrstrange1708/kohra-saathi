@@ -1,5 +1,5 @@
 import type { Hazard } from '@kohra/core';
-import { SOURCE_LABEL, visText } from '@kohra/core';
+import { SOURCE_LABEL, asLang, visText } from '@kohra/core';
 import type { TripMeta } from '../handlers/fogScan.js';
 import { doc, update } from './ddb.js';
 
@@ -33,7 +33,7 @@ export async function startIncident(trip: TripMeta & { timers?: Record<string, n
 /** One-time spoken heads-up for moderate/dense/unknown fog ahead (no workflow). */
 export async function headsUp(trip: TripMeta, hazard: Hazard) {
   const { LambdaClient, InvokeCommand } = await import('@aws-sdk/client-lambda');
-  const f = hazard.fused, lang = trip.lang === 'pa' ? 'pa' : 'hi', label = SOURCE_LABEL[lang];
+  const f = hazard.fused, lang = asLang(trip.lang), label = SOURCE_LABEL[lang];
   const key = f.category === 'UNKNOWN' ? 'dataMissing' : 'headsUp';
   await update(`TRIP#${trip.tripId}`, 'META', { headsUpSegs: [...(trip.headsUpSegs ?? []), hazard.segIdx] });
   await new LambdaClient({}).send(new InvokeCommand({ FunctionName: process.env.NOTIFY_FN!, InvocationType: 'Event', Payload: Buffer.from(JSON.stringify({

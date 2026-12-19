@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { summarize, type Llm } from './summary.js';
-import { SOURCE_LABEL, haversineKm, positionKm, recovered, tripNow, visText, type Hazard, type Segment, type Stop } from '@kohra/core';
+import { SOURCE_LABEL, asLang, haversineKm, positionKm, recovered, tripNow, visText, type Hazard, type Segment, type Stop } from '@kohra/core';
 
 type Place = { name: string; lat: number; lon: number; category?: string };
 /** Trucks need parking: dhabas and fuel stations first, then a dhaba-like name, then any restaurant. */
@@ -50,7 +50,7 @@ async function event(d: IncidentDeps, i: { tripId: string; incidentId?: string }
 
 export async function steps(i: StepInput, d: IncidentDeps): Promise<any> {
   const trip = await d.getItem(`TRIP#${i.tripId}`, 'META');
-  const lang = trip?.lang === 'pa' ? 'pa' : 'hi', label = SOURCE_LABEL[lang];
+  const lang = asLang(trip?.lang), label = SOURCE_LABEL[lang];
   const inc = i.incidentId ? await d.getItem(...key(i)) : undefined;
   switch (i.step) {
     case 'create': {

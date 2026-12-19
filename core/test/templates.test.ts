@@ -1,12 +1,23 @@
 import { test, expect } from 'vitest';
 import { TEMPLATES, render, SOURCE_LABEL, TEMPLATE_KEYS, placeholders } from '../src/templates.js';
 
-test('every key exists in hi and pa with the same placeholders', () => {
-  for (const k of TEMPLATE_KEYS) {
-    expect(TEMPLATES.hi[k], `hi.${k}`).toBeTruthy();
-    expect(TEMPLATES.pa[k], `pa.${k}`).toBeTruthy();
-    expect(placeholders(TEMPLATES.pa[k]).sort()).toEqual(placeholders(TEMPLATES.hi[k]).sort());
+const ALL = ['hi', 'pa', 'bn', 'ta', 'te', 'mr', 'gu', 'kn', 'ml', 'ur'] as const;
+test('every alert is hand-written in all 10 languages with exactly the same placeholders as Hindi', () => {
+  for (const l of ALL) for (const k of TEMPLATE_KEYS) {
+    expect((TEMPLATES as any)[l]?.[k], `${l}.${k}`).toBeTruthy();
+    expect(placeholders((TEMPLATES as any)[l][k]).sort(), `${l}.${k}`).toEqual(placeholders(TEMPLATES.hi[k]).sort());
   }
+});
+test('source labels and the IMD band exist in every language', async () => {
+  const { visText } = await import('../src/templates.js');
+  for (const l of ALL) {
+    for (const s of ['MEASURED', 'OFFICIAL', 'ESTIMATE', 'NONE'] as const) expect((SOURCE_LABEL as any)[l]?.[s], `${l}.${s}`).toBeTruthy();
+    expect(visText({ category: 'DENSE', source: 'OFFICIAL', tags: ['OFFICIAL'] }, l as any), l).toContain('200');
+  }
+});
+test('asLang falls back to Hindi for anything unknown', async () => {
+  const { asLang } = await import('../src/templates.js');
+  expect(asLang('ta')).toBe('ta'); expect(asLang('xx')).toBe('hi'); expect(asLang('toString')).toBe('hi'); expect(asLang(undefined)).toBe('hi');
 });
 test('render fills every placeholder and keeps the numbers', () => {
   const t = render('hi', 'stopAhead', { km: 12, vis: 40, source: SOURCE_LABEL.hi.MEASURED, stop: 'X', stopKm: 6 });
@@ -16,8 +27,8 @@ test('render fills every placeholder and keeps the numbers', () => {
 test('owner permission names the owner', () => expect(render('pa', 'ownerApproved', { owner: 'Ramesh' })).toContain('Ramesh'));
 test('render throws on a missing var', () => expect(() => render('hi', 'stopAhead', { km: 1 })).toThrow(/vis/));
 test('driver copy has no English words outside placeholders', () => {
-  for (const l of ['hi', 'pa'] as const) for (const k of TEMPLATE_KEYS)
-    expect(TEMPLATES[l][k].replace(/\{\w+\}/g, ''), `${l}.${k}`).not.toMatch(/[A-Za-z]{2,}/);
+  for (const l of ALL) for (const k of TEMPLATE_KEYS)
+    expect((TEMPLATES as any)[l][k].replace(/\{\w+\}/g, ''), `${l}.${k}`).not.toMatch(/[A-Za-z]{2,}/);
 });
 test('source labels exist for both languages', () => { for (const l of ['hi', 'pa'] as const) for (const s of ['MEASURED', 'ESTIMATE', 'NONE'] as const) expect(SOURCE_LABEL[l][s]).toBeTruthy(); });
 
