@@ -18,3 +18,10 @@ test('epoch-seconds obsTime becomes ISO', () =>
   expect(parseMetar({ ...base, obsTime: 1797564000, rawOb: 'METAR VIDP 180300Z 00000KT 0800 BR' }).obsTime).toBe('2026-12-18T03:20:00.000Z'));
 test('haversine Delhi-Agra ~180 km', () =>
   expect(haversineKm({ lat: 28.61, lon: 77.21 }, { lat: 27.18, lon: 78.02 })).toBeGreaterThan(170));
+
+test('trend CAVOK (BECMG/TEMPO/NOSIG part) never hides fog measured now', () => {
+  const m = (raw: string) => parseMetar({ icaoId: 'VILK', lat: 26.76, lon: 80.88, rawOb: raw, obsTime: '2026-01-08T19:30:00Z' }).visM;
+  expect(m('METAR VILK 081930Z 00000KT 0400 FG NSC 09/09 Q1018 BECMG CAVOK')).toBe(400);
+  expect(m('METAR VILK 081930Z 00000KT 0050 FG VV001 09/09 Q1018 TEMPO 9999')).toBe(50);
+  expect(m('METAR VILK 081930Z 00000KT CAVOK 12/05 Q1018 NOSIG')).toBe(10000);
+});

@@ -11,7 +11,9 @@ export interface MetarApi { icaoId: string; lat: number; lon: number; visib?: nu
 
 /** Indian METARs report visibility in metres in the raw text; aviationweather's `visib` is statute miles. */
 export function parseMetar(api: MetarApi): Metar {
-  const tokens = api.rawOb.trim().split(/\s+/);
+  // Only the observation part: a trend group (BECMG / TEMPO / NOSIG) is a forecast and must never overwrite what was measured.
+  const all = api.rawOb.trim().split(/\s+/), cut = all.findIndex(t => /^(BECMG|TEMPO|NOSIG)$/.test(t));
+  const tokens = cut >= 0 ? all.slice(0, cut) : all;
   const windIdx = tokens.findIndex(t => /^(\d{3}|VRB)\d{2,3}(G\d{2,3})?KT$/.test(t));
   let visM: number | undefined;
   if (tokens.includes('CAVOK')) visM = 10000;
