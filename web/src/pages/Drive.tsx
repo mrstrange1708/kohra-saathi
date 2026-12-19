@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { positionKm, type Lang, type Segment } from '@kohra/core';
+import { SOURCE_LABEL, positionKm, type Lang, type Segment, type Source } from '@kohra/core';
 import { LIVE, onTripChange } from '../live';
 import { api, HttpError, store } from '../api';
 import { listenForStop } from '../listen';
@@ -8,7 +8,7 @@ import { enablePush } from '../push';
 
 /** Transcribe listens in hi-IN; "ruk gaya" is the same spoken phrase in Hindi, Punjabi and Urdu. Others use the button. */
 const VOICE_LANGS: string[] = ['hi', 'pa', 'ur'];
-import { LANGS, MACHINE, t } from '../i18n';
+import { LANGS, dir, t } from '../i18n';
 import { announce, keepScreenOn, unlockAudio } from '../audio';
 import { driverView } from '../view';
 
@@ -38,11 +38,18 @@ export default function Drive() {
   useEffect(() => {
     let live = true;
     const tick = () => api<TripResp>(`/trips/${tripId}${q}`).then(d => { if (live) { setData(d); setErr(null); } })
-      .catch(e => live && setErr(e instanceof HttpError && e.status === 403 ? 'invalid' : 'offline'));
+      .catch(e => live && setErr(e instanceof HttpError && (e.status === 403 || e.status === 404) ? 'invalid' : 'offline'));
     tick(); refresh.current = tick; const id = setInterval(tick, LIVE ? 15000 : 5000);
     return () => { live = false; clearInterval(id); };
   }, [tripId, q]);
   useEffect(() => (data?.channel ? onTripChange(data.channel, () => refresh.current()) : undefined), [data?.channel]);
+
+  // The language he picked is the language he hears: alerts are written server-side in the trip's language.
+  const tripLang = data?.trip.lang, active = data?.trip.status === 'ACTIVE';
+  useEffect(() => {
+    if (lang && active && tripLang && tripLang !== lang)
+      api(`/trips/${tripId}/lang${q}`, { method: 'POST', body: JSON.stringify({ lang }) }).then(() => refresh.current()).catch(() => {});
+  }, [lang, tripLang, active, tripId, q]);
 
   // Speak every new driver alert once it arrives (after the first tap unlocked audio).
   useEffect(() => {
@@ -67,23 +74,25 @@ export default function Drive() {
   }, [started, data?.trip.mode, tripId, q]);
 
   const km = data ? (data.trip.mode === 'replay' ? data.trip.replayKm ?? 0 : data.position ? positionKm(data.segments, data.position) : 0) : 0;
-  const view = useMemo(() => (data ? driverView({ segments: data.segments, km, incident: data.incident }) : undefined), [data, km]);
+  const now = data?.trip.mode === 'replay' && data.trip.simNow ? Date.parse(data.trip.simNow) : Date.now();
+  const view = useMemo(() => (data ? driverView({ segments: data.segments, km, incident: data.incident, now }) : undefined), [data, km, now]);
   const speed: number | null | undefined = data?.position?.speedKmh;
   const parked = speed != null && speed < 3;
 
   if (!lang) return (
     <main className="drive pick">
       <h1>{t('hi', 'pickLang')} · {t('pa', 'pickLang')}</h1>
-      <div className="langs">{LANGS.map(l => <button key={l.code} lang={l.code} onClick={() => { store.set('kohra.lang', l.code); setLang(l.code); }}>{l.native}</button>)}</div>
+      <div className="langs">{LANGS.map(l => <button key={l.code} lang={l.code} dir={dir(l.code)} onClick={() => { store.set('kohra.lang', l.code); setLang(l.code); }}>{l.native}</button>)}</div>
     </main>
   );
-  if (err === 'invalid') return <main className="drive msg"><p>{t(lang, 'linkInvalid')}</p></main>;
+  if (err === 'invalid') return <main className="drive msg" lang={lang} dir={dir(lang)}><p>{t(lang, 'linkInvalid')}</p></main>;
+  if (data && !active) return <main className="drive msg" lang={lang} dir={dir(lang)}><p>{t(lang, 'tripDone')}</p></main>;
 
   const latest = data?.alerts.filter(a => a.to === 'driver')[0];
-  const sourceLabel = (s?: string) => (s === 'MEASURED' ? t(lang, 'measured') : t(lang, 'estimate'));
+  const sourceLabel = (s?: Source) => SOURCE_LABEL[lang][s ?? 'ESTIMATE'];
 
   return (
-    <main className={`drive state-${view?.kind ?? 'CLEAR'} cat-${view?.kind === 'FOG' ? view.category : ''}`} lang={lang} style={{ ['--fog' as string]: view?.fog ?? 0 }}>
+    <main className={`drive state-${view?.kind ?? 'CLEAR'} cat-${view?.kind === 'FOG' ? view.category : ''}`} lang={lang} dir={dir(lang)} style={{ ['--fog' as string]: view?.fog ?? 0 }}>
       {!started && (
         <button className="start" onClick={() => { unlockAudio(); keepScreenOn(); setStarted(true); enablePush(tripId, { q }); }}>
           <strong>{t(lang, 'tapToStart')}</strong><span>{t(lang, 'tapHint')}</span>
@@ -100,7 +109,7 @@ export default function Drive() {
           {view.visM !== undefined && <p className="vis">{t(lang, 'visibility', { vis: Math.round(view.visM) })} <em>{sourceLabel(view.source)}</em></p>}
         </>}
         {view?.kind === 'STOP' && <>
-          <h1>{t(lang, 'stopNow')}</h1>
+          <h1>{t(lang, (view.stopKm ?? 0) > 1 ? 'stopSoon' : 'stopNow')}</h1>
           {view.stopName ? <p className="where">{view.stopName} · {t(lang, 'kmAhead', { km: view.stopKm ?? 0 })}</p> : <p className="where">{t(lang, 'pullOver')}</p>}
         </>}
         {view?.kind === 'WAITING' && <><h1>{t(lang, 'waiting')}</h1>{view.ownerApproved && <p className="where">{t(lang, 'ownerOk')}</p>}</>}
@@ -113,7 +122,7 @@ export default function Drive() {
         {view?.kind === 'GO' && <><b>40</b><span>{t(lang, 'kmh')}</span></>}
       </section>
 
-      {latest && <p className="said">{latest.text}{latest.machineTranslated && <small> · {t(lang, 'machine')}</small>}</p>}
+      {latest && <p className="said">{latest.text}</p>}
 
       {view?.kind === 'STOP' && parked && data?.trip.mode === 'live' && (
         <div className="ack">

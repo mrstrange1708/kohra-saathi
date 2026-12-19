@@ -24,3 +24,13 @@ test('shallow fog ahead is never shown as "road clear"', () =>
   expect(driverView({ segments: fog(3, 'SHALLOW', 800) as any, km: 0 })).toMatchObject({ kind: 'FOG', category: 'SHALLOW', visM: 800 }));
 test('route not scanned yet is not "road clear"', () =>
   expect(driverView({ segments: segs as any, km: 0 }).kind).not.toBe('CLEAR'));
+test('GO stays on screen for 20 trip-minutes after the fog lifts, even once the incident is closed', () => {
+  const inc = { state: 'CLOSED', timeline: [{ at: '2026-01-09T06:00:00.000Z', event: 'RESUMED' }, { at: '2026-01-09T06:00:04.000Z', event: 'CLOSED' }] };
+  const at = (iso: string) => Date.parse(iso);
+  expect(driverView({ segments: fog(0, 'CLEAR', 6000) as any, km: 26, incident: inc, now: at('2026-01-09T06:10:00Z') })).toMatchObject({ kind: 'GO' });
+  expect(driverView({ segments: fog(0, 'CLEAR', 6000) as any, km: 26, incident: inc, now: at('2026-01-09T06:25:00Z') }).kind).toBe('CLEAR');
+  // a closed incident that never resumed (workflow error) is not a GO
+  expect(driverView({ segments: fog(0, 'CLEAR', 6000) as any, km: 26, incident: { state: 'CLOSED', timeline: [{ at: '2026-01-09T06:00:00Z', event: 'CLOSED' }] }, now: at('2026-01-09T06:01:00Z') }).kind).toBe('CLEAR');
+});
+test('STOP says how far the stop is, so the headline can say "stop ahead" until he is close', () =>
+  expect(driverView({ segments: fog(6, 'DENSE', 120) as any, km: 2, incident: { state: 'ALERTED', stop: { name: 'Dhaba', km: 19, kind: 'PLACES' } } })).toMatchObject({ kind: 'STOP', stopKm: 17 }));

@@ -14,6 +14,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/" element={<Home />} />
           <Route path="/drive/:tripId/:token" element={<Drive />} />
           <Route path="/owner" element={<Owner />} />
+          <Route path="*" element={<main className="drive msg"><p>This page doesn't exist. <a href="/">Go to Kohra Saathi</a></p></main>} />
         </Routes>
       </Suspense>
     </BrowserRouter>

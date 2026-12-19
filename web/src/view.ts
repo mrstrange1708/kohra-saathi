@@ -12,7 +12,10 @@ const LIMIT: Partial<Record<Category, number>> = { MODERATE: 40, DENSE: 30, UNKN
 const LOOK_KM = 40;
 const fogFor = (visM?: number) => (visM === undefined ? 0.35 : Math.max(0, Math.min(1, 1 - visM / 1000)));
 
-export function driverView(x: { segments: Segment[]; km: number; incident?: any }): DriverView {
+/** How long "you can go" stays up after the fog lifts (trip clock), so the driver actually sees it. */
+const GO_HOLD_MS = 20 * 60e3;
+
+export function driverView(x: { segments: Segment[]; km: number; incident?: any; now?: number }): DriverView {
   const inc = x.incident;
   if (inc && ['ALERTED', 'AWAITING_STOP'].includes(inc.state)) {
     const named = inc.stop?.kind && inc.stop.kind !== 'NONE';
@@ -20,6 +23,8 @@ export function driverView(x: { segments: Segment[]; km: number; incident?: any 
   }
   if (inc?.state === 'STOPPED') return { kind: 'WAITING', ownerApproved: inc.ownerState === 'APPROVED', fog: 0.6 };
   if (inc?.state === 'RECOVERED') return { kind: 'GO', fog: 0.1 };
+  const resumed = inc?.timeline?.findLast?.((e: any) => e.event === 'RESUMED');
+  if (resumed && x.now !== undefined && x.now - Date.parse(resumed.at) < GO_HOLD_MS) return { kind: 'GO', fog: 0.1 };
   const h = hazardAhead(x.segments, x.km);
   if (!h) {
     // Below the alert threshold but not clear: light fog within the look-ahead is shown as fog, never "road clear".

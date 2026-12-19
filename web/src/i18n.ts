@@ -1,5 +1,4 @@
-import { UI_HI, UI_PA, type UIKey } from './i18n.base';
-import generated from './i18n.generated.json';
+import { UI_HI, UI_OTHER, type UIKey } from './i18n.base';
 import type { Lang } from '@kohra/core';
 
 export const LANGS: { code: Lang; native: string; bcp47: string }[] = [
@@ -9,8 +8,8 @@ export const LANGS: { code: Lang; native: string; bcp47: string }[] = [
   { code: 'ur', native: 'اردو', bcp47: 'ur-IN' },
 ];
 export const UI_KEYS = Object.keys(UI_HI) as UIKey[];
-export const UI: Record<Lang, Record<UIKey, string>> = { hi: UI_HI, pa: UI_PA, ...(generated as Record<string, Record<UIKey, string>>) } as never;
-export const MACHINE = new Set<Lang>(['bn', 'ta', 'te', 'mr', 'gu', 'kn', 'ml', 'ur']);
+export const UI: Record<Lang, Record<UIKey, string>> = { hi: UI_HI, ...UI_OTHER };
+export const dir = (l: Lang) => (l === 'ur' ? 'rtl' : 'ltr');
 export const t = (l: Lang, k: UIKey, vars: Record<string, string | number> = {}) =>
   (UI[l]?.[k] ?? UI_HI[k]).replace(/\{(\w+)\}/g, (_, v) => String(vars[v] ?? ''));
 export type { UIKey };

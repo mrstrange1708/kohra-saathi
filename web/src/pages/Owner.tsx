@@ -36,6 +36,7 @@ export default function Owner() {
   const [newLink, setNewLink] = useState(''), [newDriver, setNewDriver] = useState(''), [creating, setCreating] = useState(false);
   const [pushOn, setPushOn] = useState<string>();
   const mapEl = useRef<HTMLDivElement>(null), map = useRef<maplibregl.Map>(), fitted = useRef<string>('');
+  const [mapReady, setMapReady] = useState(false);
 
   // Re-check the 1 h ID token on every call; an expired or rejected one sends the owner back to sign-in instead of a frozen dashboard.
   const call = async <T,>(path: string, init: RequestInit = {}) => {
@@ -47,7 +48,11 @@ export default function Owner() {
 
   useEffect(() => { if (COGNITO) finishSignIn(COGNITO).then(t => t && setToken(t)).catch(e => setError(e.message)); }, []);
 
-  const loadTrips = () => call<any[]>('/trips').then(t => { setTrips(t.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); setError(''); }).catch(e => setError(e.message));
+  const loadTrips = () => call<any[]>('/trips').then(t => { setTrips(t.sort((a, b) => b.createdAt.localeCompare(a.createdAt))); setError(''); })
+    .catch(e => {
+      if (key && !token && e instanceof HttpError && e.status === 401) { store.set('kohra.ownerKey', ''); setKey(''); setError('That access key is not valid.'); }
+      else setError(e.message);
+    });
   useEffect(() => { if (authed) loadTrips(); }, [authed, newLink]);
   useEffect(() => {
     if (!authed || !sel) return;
@@ -70,13 +75,14 @@ export default function Owner() {
       m.addSource('points', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       m.addLayer({ id: 'stop', type: 'circle', source: 'points', filter: ['==', ['get', 'kind'], 'stop'], paint: { 'circle-radius': 9, 'circle-color': '#f7f6f1', 'circle-stroke-color': '#e1251b', 'circle-stroke-width': 4 } });
       m.addLayer({ id: 'truck', type: 'circle', source: 'points', filter: ['==', ['get', 'kind'], 'truck'], paint: { 'circle-radius': 10, 'circle-color': '#0e1822', 'circle-stroke-color': '#ffb400', 'circle-stroke-width': 4 } });
+      setMapReady(true);
     });
     map.current = m;
-    return () => { m.remove(); map.current = undefined; };
+    return () => { m.remove(); map.current = undefined; setMapReady(false); };
   }, [authed]);
 
   useEffect(() => {
-    const m = map.current; if (!m || !data || !m.isStyleLoaded()) return;
+    const m = map.current; if (!m || !data || !mapReady) return;
     (m.getSource('route') as GeoJSONSource)?.setData(routeFeatures(data.segments));
     const pts: any[] = [];
     if (data.position) pts.push({ type: 'Feature', properties: { kind: 'truck' }, geometry: { type: 'Point', coordinates: [data.position.lon, data.position.lat] } });
@@ -87,9 +93,9 @@ export default function Owner() {
       const b = new maplibregl.LngLatBounds(); data.segments.forEach(s => b.extend([s.lon, s.lat]));
       m.fitBounds(b, { padding: 48, duration: 0 }); fitted.current = data.trip.tripId;
     }
-  }, [data]);
+  }, [data, mapReady]);
 
-  function choose(tripId: string) { store.set('kohra.trip', tripId); setSel(tripId); fitted.current = ''; }
+  function choose(tripId: string) { store.set('kohra.trip', tripId); setSel(tripId); fitted.current = ''; setNewLink(''); }
   async function startReplay() {
     setBusy(true); setError('');
     try {
@@ -106,7 +112,7 @@ export default function Owner() {
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   }
   async function endTrip() {
-    if (!data || !confirm(`End ${data.trip.driverName}'s trip? His link will stop working.`)) return;
+    if (!data || !confirm(`End ${data.trip.driverName}'s trip? His phone will show the trip is finished and stop sending alerts.`)) return;
     setBusy(true);
     try { await call(`/trips/${data.trip.tripId}/end`, { method: 'POST' }); setSel(null); setData(undefined); store.set('kohra.trip', ''); await loadTrips(); }
     catch (e: any) { setError(e.message); } finally { setBusy(false); }
@@ -146,7 +152,7 @@ export default function Owner() {
         </div>
         {error && <p className="err" role="alert">{error}</p>}
         {creating && <NewTrip busy={busy} onCreate={createTrip} onCancel={() => setCreating(false)} />}
-        {newLink && <ShareLink url={newLink} driver={newDriver} onClose={() => setNewLink('')} />}
+        {newLink && !asking && <ShareLink url={newLink} driver={newDriver} onClose={() => setNewLink('')} />}
 
         {!data && !creating && !newLink && trips.length === 0 && (
           <section className="empty">
@@ -156,15 +162,6 @@ export default function Owner() {
         )}
 
         {data && t && <>
-          <section className="trip">
-            <h2>{t.driverName}</h2>
-            <p>{t.from?.label} to {t.to?.label} · {t.routeKm} km{t.mode === 'replay' && t.simNow ? ` · night clock ${ist(t.simNow)}` : ''}</p>
-            {data.position && <p className="now">{km !== undefined ? `km ${Math.round(km)} of ${t.routeKm} · ` : ''}{data.position.speedKmh == null ? 'speed unknown' : `${Math.round(data.position.speedKmh)} km/h`}</p>}
-            {worst && <p className="worst"><i style={{ background: CAT_COLOR[worst.fused.category as keyof typeof CAT_COLOR] }} />Worst on route: {CAT_TEXT[worst.fused.category]}{worst.fused.visM !== undefined ? `, ${Math.round(worst.fused.visM)} m` : ''}</p>}
-            {sel && (pushOn === sel ? <p className="small">Alerts for this trip will reach this device, even with the page closed.</p>
-              : <button className="textBtn" onClick={async () => { if (await enablePush(sel, { ownerKey: key, idToken: token ? idToken() : undefined })) setPushOn(sel); }}>Alert me on this device</button>)}
-          </section>
-
           {inc && inc.state !== 'CLOSED' && (
             <section className={`incident ${asking ? 'asking' : ''}`} aria-live="polite">
               <h2>{asking ? 'Allow the stop?' : inc.state === 'STOPPED' ? 'Parked safely, waiting for the fog to lift' : 'Fog incident'}</h2>
@@ -173,6 +170,15 @@ export default function Owner() {
               {asking && <button className="allow" onClick={allow} disabled={busy}>Haan, ruk jao · Allow the stop</button>}
             </section>
           )}
+
+          <section className="trip">
+            <h2>{t.driverName}</h2>
+            <p>{t.from?.label} to {t.to?.label} · {t.routeKm} km{t.mode === 'replay' && t.simNow ? ` · night clock ${ist(t.simNow)}` : ''}</p>
+            {data.position && <p className="now">{km !== undefined ? `km ${Math.round(km)} of ${t.routeKm} · ` : ''}{data.position.speedKmh == null ? 'speed unknown' : `${Math.round(data.position.speedKmh)} km/h`}</p>}
+            {worst && <p className="worst"><i style={{ background: CAT_COLOR[worst.fused.category as keyof typeof CAT_COLOR] }} />Worst on route: {CAT_TEXT[worst.fused.category]}{worst.fused.visM !== undefined ? `, ${Math.round(worst.fused.visM)} m` : ''}</p>}
+            {sel && (pushOn === sel ? <p className="small">Alerts for this trip will reach this device, even with the page closed.</p>
+              : <button className="textBtn" onClick={async () => { if (await enablePush(sel, { ownerKey: key, idToken: token ? idToken() : undefined })) setPushOn(sel); }}>Alert me on this device</button>)}
+          </section>
 
           {inc && (
             <section className="timeline">

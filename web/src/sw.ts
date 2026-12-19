@@ -1,7 +1,12 @@
 /// <reference lib="webworker" />
-import { precacheAndRoute } from 'workbox-precaching';
+import { matchPrecache, precacheAndRoute } from 'workbox-precaching';
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: any };
 precacheAndRoute(self.__WB_MANIFEST);
+
+// Driver link opened with no signal (tunnel, dead zone): serve the cached app shell; it shows the last known state.
+self.addEventListener('fetch', (e: FetchEvent) => {
+  if (e.request.mode === 'navigate') e.respondWith(fetch(e.request).catch(async () => (await matchPrecache('/index.html')) ?? Response.error()));
+});
 
 self.addEventListener('push', (e: PushEvent) => {
   const d = e.data?.json() ?? {};
