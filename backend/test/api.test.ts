@@ -183,3 +183,26 @@ test('GET /trips/{id} gives authorized viewers the realtime channel, derived fro
   expect(b.channel).toMatch(/^[a-f0-9]{32}$/);
   expect(b.channel).not.toContain(id);
 });
+
+test('no GPS speed from the phone: speed is derived from distance, a moving truck is never marked stopped', async () => {
+  const { d, id, token } = await created();
+  await d.db.update(`TRIP#${id}`, 'META', { activeIncidentId: 'i1' });
+  await d.db.putItem({ pk: `TRIP#${id}`, sk: 'INC#i1', state: 'AWAITING_STOP', stopToken: 'tok-stop', timeline: [] });
+  const post = (lat: number) => route(req('POST', `/trips/${id}/position`, { lat, lon: 77.2, speedKmh: null }, {}, { t: token }), d);
+  let lat = 28.7;
+  for (let k = 0; k < 16; k++) { await post(lat); d.tick(15); lat += 0.0027; } // ~300 m per 15 s = ~72 km/h, 4 min
+  expect(d.sfn.success).not.toHaveBeenCalled();
+  expect(d.positions.at(-1).speedKmh).toBeGreaterThan(50);
+});
+test('first position with no speed and no history is unknown, not 0', async () => {
+  const { d, id, token } = await created();
+  await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2 }, {}, { t: token }), d);
+  expect(d.positions.at(-1).speedKmh).toBeNull();
+});
+test('no GPS speed but parked in one place for 3+ min still counts as stopped', async () => {
+  const { d, id, token } = await created();
+  await d.db.update(`TRIP#${id}`, 'META', { activeIncidentId: 'i1' });
+  await d.db.putItem({ pk: `TRIP#${id}`, sk: 'INC#i1', state: 'AWAITING_STOP', stopToken: 'tok-stop', timeline: [] });
+  for (let k = 0; k < 15; k++) { await route(req('POST', `/trips/${id}/position`, { lat: 28.7, lon: 77.2 }, {}, { t: token }), d); d.tick(15); }
+  expect(d.sfn.success).toHaveBeenCalledTimes(1);
+});

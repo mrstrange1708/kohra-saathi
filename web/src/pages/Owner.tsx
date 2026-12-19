@@ -131,7 +131,7 @@ export default function Owner() {
           <section className="trip">
             <h2>{data.trip.driverName}</h2>
             <p>{data.trip.from?.label} to {data.trip.to?.label} · {data.trip.routeKm} km{data.trip.mode === 'replay' && data.trip.simNow ? ` · night clock ${ist(data.trip.simNow)}` : ''}</p>
-            {data.position && <p className="now">{Math.round(data.trip.replayKm ?? 0) || ''}{data.trip.replayKm ? ' km · ' : ''}{Math.round(data.position.speedKmh)} km/h</p>}
+            {data.position && <p className="now">{Math.round(data.trip.replayKm ?? 0) || ''}{data.trip.replayKm ? ' km · ' : ''}{data.position.speedKmh == null ? 'speed unknown' : `${Math.round(data.position.speedKmh)} km/h`}</p>}
             {worst && <p className="worst"><i style={{ background: CAT_COLOR[worst.fused.category as keyof typeof CAT_COLOR] }} />Worst on route: {CAT_TEXT[worst.fused.category]}{worst.fused.visM !== undefined ? `, ${Math.round(worst.fused.visM)} m` : ''}</p>}
           </section>
 

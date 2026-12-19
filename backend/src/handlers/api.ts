@@ -1,7 +1,7 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { rtChannel } from '../lib/channel.js';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { segmentRoute, type Segment } from '@kohra/core';
+import { haversineKm, segmentRoute, type Segment } from '@kohra/core';
 
 export const LIVE_TIMERS = { ownerTimeoutSec: 180, stopTimeoutSec: 1800, stopDwellSec: 180, recoveryWaitSec: 600 };
 export const REPLAY_TIMERS = { ownerTimeoutSec: 30, stopTimeoutSec: 120, stopDwellSec: 10, recoveryWaitSec: 20 };
@@ -28,7 +28,7 @@ export interface ApiDeps {
     recentScans: (id: string, n?: number) => Promise<Segment[][]>;
     recentAlerts: (id: string, n?: number) => Promise<any[]>;
     recentPositions: (id: string, n: number) => Promise<any[]>;
-    putPosition: (id: string, p: { lat: number; lon: number; speedKmh: number; at: string }) => Promise<unknown>;
+    putPosition: (id: string, p: { lat: number; lon: number; speedKmh: number | null; at: string }) => Promise<unknown>;
   };
   tracker: { update: (deviceId: string, p: { lat: number; lon: number; at: string }) => Promise<unknown> };
   sfn: { success: (token: string, output: unknown) => Promise<unknown> };
@@ -110,11 +110,18 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
 
     if (m === 'POST' && p[2] === 'position') {
       const b = body();
-      const speed = Number(b.speedKmh ?? 0);
       if (typeof b.lat !== 'number' || typeof b.lon !== 'number' || Math.abs(b.lat) > 90 || Math.abs(b.lon) > 180) return json(400, { error: 'lat, lon required' });
-      if (!Number.isFinite(speed) || speed < 0 || speed > 200) return json(400, { error: 'speedKmh must be 0-200' });
+      const given = b.speedKmh == null ? null : Number(b.speedKmh);
+      if (given !== null && (!Number.isFinite(given) || given < 0 || given > 200)) return json(400, { error: 'speedKmh must be 0-200' });
       // Server time only: a safety decision (driver has stopped) must not trust the phone's clock.
-      const pos = { lat: b.lat, lon: b.lon, speedKmh: speed, at: d.now().toISOString() };
+      const now = d.now().toISOString();
+      // Many phones report no speed: derive it from the last fix (<= 5 min old). Unknown stays null and never counts as stopped.
+      let speed = given;
+      if (speed === null) {
+        const [prev] = await d.db.recentPositions(id, 1), dt = prev ? (Date.parse(now) - Date.parse(prev.at)) / 3600e3 : 0;
+        if (prev && dt > 0 && dt <= 5 / 60) speed = Math.min(200, haversineKm(prev, b) / dt);
+      }
+      const pos = { lat: b.lat, lon: b.lon, speedKmh: speed, at: now };
       await Promise.all([d.tracker.update(id, pos), d.db.putPosition(id, pos)]);
       const stopped = await detectStop(id, trip, pos, d);
       return json(200, { ok: true, stopped });
@@ -139,7 +146,7 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
       const how = body().how === 'voice' ? 'voice' : 'button';
       const [last] = await d.db.recentPositions(id, 1);
       const inc = trip.activeIncidentId ? await d.db.getItem(pk, `INC#${trip.activeIncidentId}`) : undefined;
-      if (!last || last.speedKmh >= STOP_KMH) return json(409, { error: 'truck is still moving' });
+      if (!last || !still(last.speedKmh)) return json(409, { error: 'truck is still moving' });
       if (!inc || inc.state !== 'AWAITING_STOP' || !inc.stopToken) return json(409, { error: 'no stop pending' });
       const now = d.now().toISOString();
       await d.db.update(pk, `INC#${trip.activeIncidentId}`, { state: 'STOPPED', stopToken: null, stoppedAt: now, stoppedHow: how,
@@ -164,13 +171,14 @@ export async function route(r: Req, d: ApiDeps): Promise<Res> {
 }
 
 /** Stopped = every position in the last `stopDwellSec` (and at least that long a streak) is below 3 km/h. */
-async function detectStop(id: string, trip: any, pos: { speedKmh: number; at: string }, d: ApiDeps) {
-  if (pos.speedKmh >= STOP_KMH || !trip.activeIncidentId) return false;
+const still = (kmh: number | null | undefined) => kmh != null && kmh < STOP_KMH;
+async function detectStop(id: string, trip: any, pos: { speedKmh: number | null; at: string }, d: ApiDeps) {
+  if (!still(pos.speedKmh) || !trip.activeIncidentId) return false;
   const inc = await d.db.getItem(`TRIP#${id}`, `INC#${trip.activeIncidentId}`);
   if (!inc || inc.state !== 'AWAITING_STOP' || !inc.stopToken) return false;
   const recent = await d.db.recentPositions(id, 30); // newest first
   let streakStart = pos.at;
-  for (const q of recent) { if (q.speedKmh >= STOP_KMH) break; streakStart = q.at; }
+  for (const q of recent) { if (!still(q.speedKmh)) break; streakStart = q.at; }
   if ((Date.parse(pos.at) - Date.parse(streakStart)) / 1000 < (trip.timers?.stopDwellSec ?? LIVE_TIMERS.stopDwellSec)) return false;
   await d.db.update(`TRIP#${id}`, `INC#${trip.activeIncidentId}`, { state: 'STOPPED', stopToken: null, stoppedAt: pos.at,
     timeline: [...(inc.timeline ?? []), { at: pos.at, event: 'STOPPED', how: 'speed' }] });

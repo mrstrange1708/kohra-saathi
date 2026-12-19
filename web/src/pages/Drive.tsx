@@ -58,15 +58,17 @@ export default function Drive() {
     let last = 0;
     const id = navigator.geolocation.watchPosition(p => {
       if (Date.now() - last < 15_000) return; last = Date.now();
-      const speedKmh = p.coords.speed != null && p.coords.speed >= 0 ? p.coords.speed * 3.6 : 0;
-      api(`/trips/${tripId}/position${q}`, { method: 'POST', body: JSON.stringify({ lat: p.coords.latitude, lon: p.coords.longitude, speedKmh: Math.min(200, speedKmh) }) }).catch(() => {});
+      // No speed from the phone is sent as null (unknown); the server derives it. Never 0, which would read as "stopped".
+      const speedKmh = p.coords.speed != null && p.coords.speed >= 0 ? Math.min(200, p.coords.speed * 3.6) : null;
+      api(`/trips/${tripId}/position${q}`, { method: 'POST', body: JSON.stringify({ lat: p.coords.latitude, lon: p.coords.longitude, speedKmh }) }).catch(() => {});
     }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
     return () => navigator.geolocation.clearWatch(id);
   }, [started, data?.trip.mode, tripId, q]);
 
   const km = data ? (data.trip.mode === 'replay' ? data.trip.replayKm ?? 0 : data.position ? positionKm(data.segments, data.position) : 0) : 0;
   const view = useMemo(() => (data ? driverView({ segments: data.segments, km, incident: data.incident }) : undefined), [data, km]);
-  const speed = data?.position?.speedKmh ?? 0;
+  const speed: number | null | undefined = data?.position?.speedKmh;
+  const parked = speed != null && speed < 3;
 
   if (!lang) return (
     <main className="drive pick">
@@ -112,7 +114,7 @@ export default function Drive() {
 
       {latest && <p className="said">{latest.text}{latest.machineTranslated && <small> · {t(lang, 'machine')}</small>}</p>}
 
-      {view?.kind === 'STOP' && speed < 3 && data?.position && data.trip.mode === 'live' && (
+      {view?.kind === 'STOP' && parked && data?.trip.mode === 'live' && (
         <div className="ack">
           <button className="stopped" onClick={() => api(`/trips/${tripId}/stopped${q}`, { method: 'POST' }).catch(() => {})}>{t(lang, 'stoppedBtn')}</button>
           {VOICE_LANGS.includes(lang) && <button className="voice" disabled={!!heardText} onClick={sayStopped}>{heardText ?? t(lang, 'sayStop')}</button>}
