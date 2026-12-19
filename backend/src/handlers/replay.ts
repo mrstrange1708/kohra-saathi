@@ -57,8 +57,9 @@ export async function handler(e: { tripId: string; runId: string }) {
     ]);
     // No named stop: the driver pulled over on the spot; treat as stopped (same as the 3-minute speed rule live).
     if (inc?.state === 'AWAITING_STOP' && inc.stop?.kind === 'NONE' && inc.stopToken && move.speedKmh === 0) {
+      // Timeline uses the night clock, like every other incident event in a replay.
       await db.update(`TRIP#${e.tripId}`, `INC#${inc.incidentId}`, { state: 'STOPPED', stopToken: null, stoppedAt: at, stoppedHow: 'speed',
-        timeline: [...(inc.timeline ?? []), { at, event: 'STOPPED', how: 'speed' }] });
+        timeline: [...(inc.timeline ?? []), { at: simNow.toISOString(), event: 'STOPPED', how: 'speed' }] });
       await sfn.send(new SendTaskSuccessCommand({ taskToken: inc.stopToken, output: JSON.stringify({ how: 'speed' }) }));
     }
     // Fast-forward the night while parked waiting for the fog to lift; normal speed otherwise.

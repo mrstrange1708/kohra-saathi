@@ -14,11 +14,12 @@ export async function summarize(inc: any, trip: any, llm?: Llm): Promise<{ text:
   const when = (e: string) => tl.find(t => t.event === e);
   const stopped = when('STOPPED'), resumed = when('RESUMED');
   const vis = inc.hazard?.fused?.visM, stop = inc.stop?.kind !== 'NONE' ? inc.stop?.name : undefined;
-  const waitH = stopped && resumed ? Math.round((Date.parse(resumed.at) - Date.parse(stopped.at)) / 36e5 * 10) / 10 : undefined;
+  const rawH = stopped && resumed ? Math.round((Date.parse(resumed.at) - Date.parse(stopped.at)) / 36e5 * 10) / 10 : undefined;
+  const waitH = rawH !== undefined && rawH > 0 ? rawH : undefined;
 
   const text = [
     `${trip.driverName} was warned of fog${vis !== undefined ? ` (${vis} m)` : ''}${inc.hazardKm ? ` at km ${inc.hazardKm}` : ''}.`,
-    when('OWNER_APPROVED') ? `You allowed the stop.` : when('OWNER_SILENT') ? `You did not answer, so he stopped anyway.` : '',
+    when('OWNER_APPROVED') ? `You allowed the stop.` : when('OWNER_SILENT') ? `You did not answer, so he was told to stop anyway.` : '',
     stopped ? `He parked${stop ? ` at ${stop}` : ' off the road'} at ${ist(stopped.at)}.` : '',
     resumed ? `He moved again at ${ist(resumed.at)}${resumed.vis ? ` when visibility reached ${resumed.vis} m` : ''}${waitH ? `, after ${waitH} h` : ''}.` : '',
   ].filter(Boolean).join(' ');
