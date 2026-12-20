@@ -11,7 +11,7 @@ Kohra Saathi warns a driver *before* he drives into dense fog. The warning is fo
 | ![Owner dashboard: route coloured by fog, incident card, timeline](docs/shots/owner.png) | ![Driver screen: stop now, safe stop named](docs/shots/driver.png) |
 
 - **Live app:** https://main.d3i8tl85zcx8l5.amplifyapp.com/owner (press *Replay the fog night of 8–9 Jan 2026*)
-- **Demo video:** link added at submission
+- **Demo video (2:53):** https://youtu.be/h08Mxwh6vMQ
 
 ## Why
 - Fog and mist crashes killed **15,115 people in India in 2024**, 8.5% of all road deaths (MoRTH, *Road Accidents in India 2024*, Table 3.8).
